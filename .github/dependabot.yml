@@ -1,0 +1,21 @@
+---
+# PEAT is a TypeScript operator without a Go module or Helm dependency. Its
+# release manifest is pinned by Makefile and must be bumped deliberately.
+version: 2
+
+multi-ecosystem-groups:
+  openeverest:
+    schedule:
+      interval: "daily"
+    labels:
+      - "dependencies"
+
+updates:
+  - package-ecosystem: "gomod"
+    directory: "/"
+    allow:
+      - dependency-name: "github.com/openeverest/openeverest/v2"
+      - dependency-name: "github.com/openeverest/provider-sdk"
+    patterns:
+      - "github.com/openeverest/*"
+    multi-ecosystem-group: "openeverest"

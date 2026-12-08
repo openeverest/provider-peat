@@ -1,0 +1,14 @@
+apiVersion: core.openeverest.io/v1alpha1
+kind: Instance
+metadata:
+  name: test-instance
+spec:
+  providerRef:
+    name: peat
+  version: "19"
+  topology:
+    type: single
+  components:
+    engine:
+      type: postgresql
+      version: "19"

@@ -1,0 +1,72 @@
+---
+# Core lifecycle suite.
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: core
+spec:
+  description: |
+    Lifecycle of an Instance: create, simulate operator readiness, update,
+    and delete.
+
+  # Collect diagnostics when a step fails.
+  catch:
+    - script:
+        content: kubectl -n $NAMESPACE get instance -o yaml
+    - script:
+        content: kubectl -n $NAMESPACE get database -o yaml
+    - podLogs:
+        namespace: provider-system
+        selector: app.kubernetes.io/name=provider-peat
+        tail: 100
+
+  steps:
+    - name: provider-deployed
+      try:
+        - assert:
+            file: 00-assert.yaml
+
+    - name: create-instance
+      try:
+        - apply:
+            file: 10-create-instance.yaml
+        - assert:
+            file: 10-assert.yaml
+
+    - name: instance-ready
+      try:
+        - script:
+            content: |
+              kubectl -n $NAMESPACE create secret generic test-instance-login \
+                --from-literal=username=app \
+                --from-literal=password=secret \
+                --from-literal=dbname=app \
+                --from-literal=host=test-instance.peat-db.svc \
+                --from-literal=serviceHost=test-instance.peat-db.svc \
+                --from-literal=port=5432 \
+                --from-literal=url=postgres://app:secret@test-instance.peat-db.svc/app \
+                --dry-run=client -o yaml | kubectl apply -f -
+              kubectl -n $NAMESPACE create configmap peat-ca \
+                --from-literal=ca.crt=integration-ca \
+                --dry-run=client -o yaml | kubectl apply -f -
+              kubectl -n $NAMESPACE patch database/test-instance --subresource=status \
+                --type=merge -p '{"status":{"phase":"Ready","loginSecret":"test-instance-login","caConfigMap":"peat-ca","observedGeneration":1}}'
+        - assert:
+            file: 11-assert.yaml
+
+    - name: delete-instance
+      try:
+        - script:
+            content: kubectl -n $NAMESPACE delete instance/test-instance --wait=false
+        - wait:
+            apiVersion: core.openeverest.io/v1alpha1
+            kind: Instance
+            name: test-instance
+            for:
+              deletion: {}
+        - wait:
+            apiVersion: peat.zabaca.com/v1alpha1
+            kind: Database
+            name: test-instance
+            for:
+              deletion: {}

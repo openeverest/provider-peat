@@ -1,0 +1,21 @@
+config:
+  components:
+    engine:
+      defaults:
+        replicas: 1
+
+ui:
+  sections:
+    basicInfo:
+      label: Basic information
+      description: Choose the PostgreSQL version for this PEAT database.
+      components:
+        version:
+          uiType: select
+          path: spec.version
+          fieldParams:
+            label: Version
+            optionsPath: spec.versions
+            optionsPathConfig:
+              labelPath: name
+              valuePath: name

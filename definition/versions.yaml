@@ -1,0 +1,31 @@
+# Component type version catalog.
+# Add new versions here when operator releases are available.
+# Name the default version per type via `defaultVersion`.
+#
+# Run `provider-sdk add component` to populate this file automatically.
+#
+# Example:
+# componentTypes:
+#   mongod:
+#     defaultVersion: "1.0.0"
+#     versions:
+#     - version: "1.0.0"
+#       image: example/my-database:1.0.0
+
+componentTypes:
+  postgresql:
+    defaultVersion: "19"
+    versions:
+      - version: "18"
+        image: ghcr.io/zabaca/peat/compute-pg18:release-2026-11-29.3
+      - version: "19"
+        image: ghcr.io/zabaca/peat/compute-pg19:release-2026-11-29.3
+
+defaultVersion: "19"
+versions:
+  - name: "18"
+    components:
+      engine: "18"
+  - name: "19"
+    components:
+      engine: "19"

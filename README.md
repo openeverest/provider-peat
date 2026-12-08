@@ -1,2 +1,113 @@
-# provider-peat
-OpenEverest provider for Peat - the Neon fork. Serverless PostgreSQL.
+# OpenEverest PEAT provider (MVP)
+
+> [!WARNING]
+> This is an experimental, pre-alpha provider. PEAT itself is alpha, and this
+> repository does not provide an upgrade or production-support commitment.
+
+This provider maps one OpenEverest `Instance` to one PEAT `Database` CR. PEAT's
+cluster-wide `Platform` is deliberately a separate prerequisite: it owns
+PostgreSQL compute, storage-controller, gateway, S3, and node-level storage
+configuration.
+
+## What the MVP supports
+
+- PostgreSQL versions 18 and 19.
+- The `single` topology.
+- PEAT lifecycle status (`Creating`, `Ready`, `Closed`, `Moving`, `Failed`).
+- OpenEverest connection Secrets populated from PEAT's login Secret and CA.
+- Owner-reference cleanup when an `Instance` is deleted.
+
+It does not expose replicas, CPU/memory, storage sizing, backups, restore,
+monitoring, branching, or PEAT move/sleep controls. Those belong in later,
+separately designed additions after the base integration is proven.
+
+## Prerequisites
+
+1. OpenEverest v2 CRDs and controller.
+2. PEAT `release-2026-11-29.3` and its CRDs.
+3. A ready PEAT `Platform`.
+
+For a disposable evaluation only, PEAT's repository supplies
+`control/examples/minio.yaml` and `control/examples/trial.yaml`. The MinIO
+example has no persistent volume; do not use it for data you need to retain.
+Use `make install-crds` to install the release CRDs/operator for integration
+tests; the target scales the operator down so the test can drive status.
+
+## Install
+
+Install the PEAT operator and create its `Platform` before installing this
+chart. Then:
+
+```bash
+helm install provider-peat ./charts/provider-peat \
+  --namespace provider-system \
+  --create-namespace
+```
+
+Set `image.repository` and `image.tag` to the provider build you want to run.
+The operator is not bundled in this chart.
+
+## Use
+
+```yaml
+apiVersion: core.openeverest.io/v1alpha1
+kind: Instance
+metadata:
+  name: orders
+  namespace: shop
+spec:
+  providerRef:
+    name: peat
+  version: "19"
+  topology:
+    type: single
+  components:
+    engine:
+      type: postgresql
+      version: "19"
+```
+
+The provider creates `Database/orders` in the same namespace. Once PEAT
+publishes its login Secret, the provider writes `orders-conn` and
+`status.connectionSecretRef` on the OpenEverest `Instance`. A PEAT database in
+`Ready` may still be asleep; the first client connection wakes it.
+
+## Definition
+
+| Topology | Default | Description |
+|---|---|---|
+| `single` | yes | One logical serverless PEAT database |
+
+| Version | PEAT PostgreSQL |
+|---|---|
+| `18` | 18 |
+| `19` | 19 (default) |
+
+Source of truth: [`definition/`](definition/).
+
+## Development
+
+```bash
+make generate
+make test-unit
+make test-integration-core
+```
+
+`make generate` refreshes RBAC and the generated Provider spec. Tests cover
+version mapping, PEAT status parsing, connection data, and a Chainsaw lifecycle
+that creates an `Instance`, simulates PEAT readiness, and verifies owner-based
+cleanup. See [`test/integration/README.md`](test/integration/README.md).
+
+## Known limitations
+
+- PEAT is a platform operator rather than a per-database operator. Platform
+  lifecycle, S3 credentials, node labels, and node-local storage must be
+  managed outside this provider.
+- PEAT currently rejects `storageClass` for pageserver/safekeeper storage.
+- A one-node trial is useful only for experiments and cannot survive node loss.
+- PEAT release images and OpenEverest provider pins are experimental; update
+  them together deliberately.
+
+## License
+
+Apache License 2.0 — see [LICENSE](LICENSE).
