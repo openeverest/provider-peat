@@ -7,6 +7,5 @@ metadata:
   name: test-instance
 status:
   phase: Provisioned
-  status: Ready
   connectionSecretRef:
     name: test-instance-conn
