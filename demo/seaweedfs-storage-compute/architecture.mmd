@@ -1,0 +1,14 @@
+flowchart LR
+  API[OpenEverest] -->|provider-peat 0.1.0| Database[PEAT Database]
+  Database --> Compute[PostgreSQL compute<br/>awake only while needed]
+  Database --> Pages[Pageserver]
+  Database --> WAL[Safekeeper WAL]
+  Pages -->|S3 path-style| Bridge[Namespace-local TLS bridge]
+  WAL -->|S3 path-style| Bridge
+  Bridge -->|verified HTTPS| Seaweed[SeaweedFS S3]
+  Seaweed --> Volumes[Volume and filer PVCs]
+
+  classDef ephemeral fill:#fff3cd,stroke:#b8860b,color:#222;
+  classDef durable fill:#d1e7dd,stroke:#146c43,color:#222;
+  class Compute ephemeral;
+  class Pages,WAL,Seaweed,Volumes durable;

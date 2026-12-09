@@ -1,0 +1,45 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: seaweedfs-s3-snapshot
+  namespace: demo-storage
+spec:
+  restartPolicy: Never
+  containers:
+    - name: boto
+      image: python:3.13-alpine
+      command: ["/bin/sh", "-ec"]
+      args:
+        - |
+          pip install -q --no-cache-dir boto3 >/dev/null 2>&1
+          python - <<'PY'
+          import os
+          import boto3
+          from botocore.config import Config
+
+          client = boto3.client(
+              "s3",
+              endpoint_url="http://seaweedfs-s3-proxy.demo-storage.svc:9000",
+              region_name="us-east-1",
+              aws_access_key_id=os.environ["AWS_ACCESS_KEY_ID"],
+              aws_secret_access_key=os.environ["AWS_SECRET_ACCESS_KEY"],
+              config=Config(s3={"addressing_style": "path"}),
+          )
+          objects = []
+          for page in client.get_paginator("list_objects_v2").paginate(Bucket="peat-demo"):
+              objects.extend(page.get("Contents", []))
+          prefixes = sorted({item["Key"].split("/", 1)[0] for item in objects})
+          print(f"objects={len(objects)} bytes={sum(item['Size'] for item in objects)}")
+          print("prefixes=" + ",".join(prefixes))
+          PY
+      env:
+        - name: AWS_ACCESS_KEY_ID
+          valueFrom:
+            secretKeyRef:
+              name: seaweedfs-conn
+              key: AWS_ACCESS_KEY_ID
+        - name: AWS_SECRET_ACCESS_KEY
+          valueFrom:
+            secretKeyRef:
+              name: seaweedfs-conn
+              key: AWS_SECRET_ACCESS_KEY

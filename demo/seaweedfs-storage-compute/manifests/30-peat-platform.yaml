@@ -1,0 +1,30 @@
+apiVersion: peat.zabaca.com/v1alpha1
+kind: Platform
+metadata:
+  name: peat
+spec:
+  release: release-2026-11-29.3
+  spread: none
+  control:
+    replicas: 1
+  gateways:
+    count: 1
+  computes:
+    defaultPgVersion: 19
+    idleAfter: 1m
+  objectStore:
+    endpoint: http://seaweedfs-s3-proxy.demo-storage.svc:9000
+    region: us-east-1
+    bucket: peat-demo
+    credentialsSecret: peat-store
+  pageservers:
+    count: 1
+    storage:
+      hostPath:
+        create: true
+        path: /var/lib/peat/pageserver
+  safekeepers:
+    storage:
+      hostPath:
+        create: true
+        path: /var/lib/peat/safekeeper

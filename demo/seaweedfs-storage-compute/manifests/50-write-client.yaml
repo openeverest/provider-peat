@@ -1,0 +1,49 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: peat-demo-write
+  namespace: demo
+spec:
+  restartPolicy: Never
+  containers:
+    - name: psql
+      image: postgres:19-alpine
+      command: ["sh", "-ec"]
+      args:
+        - |
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          DROP TABLE IF EXISTS decoupling_demo;
+          CREATE TABLE decoupling_demo (id bigint PRIMARY KEY, payload text NOT NULL);
+          INSERT INTO decoupling_demo
+          SELECT i, 'compute-is-ephemeral|' || md5(i::text) || '|' || repeat(md5((i + 1)::text), 8)
+          FROM generate_series(1, 100000) AS i;
+          SELECT count(*) AS rows, pg_size_pretty(pg_total_relation_size('decoupling_demo')) AS table_size,
+                 md5(string_agg(payload, '' ORDER BY id)) AS dataset_fingerprint
+          FROM decoupling_demo;
+          SQL
+      env:
+        - name: PGUSER
+          valueFrom: {secretKeyRef: {name: demo-conn, key: username}}
+        - name: PGPASSWORD
+          valueFrom: {secretKeyRef: {name: demo-conn, key: password}}
+        - name: PGHOST
+          valueFrom: {secretKeyRef: {name: demo-conn, key: serviceHost}}
+        - name: PGPORT
+          valueFrom: {secretKeyRef: {name: demo-conn, key: port}}
+        - name: PGDATABASE
+          valueFrom: {secretKeyRef: {name: demo-conn, key: database}}
+        - name: PGSSLMODE
+          value: verify-full
+        - name: PGSSLROOTCERT
+          value: /tls/ca.crt
+      volumeMounts:
+        - name: tls
+          mountPath: /tls
+          readOnly: true
+  volumes:
+    - name: tls
+      secret:
+        secretName: demo-conn
+        items:
+          - key: ca.crt
+            path: ca.crt
