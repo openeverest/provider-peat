@@ -21,5 +21,28 @@ import (
 func (p *Provider) Validate(in controller.ValidationInput) controller.ValidationResult {
 	var errs field.ErrorList
 
+	parameters, err := readParameters(in.Instance.Spec.Parameters)
+	if err != nil {
+		errs = append(errs, field.Invalid(
+			field.NewPath("spec", "parameters"),
+			string(in.Instance.Spec.Parameters.Raw),
+			"must be a valid PEAT parameters object",
+		))
+		return controller.ValidationResult{Errors: errs}
+	}
+	if parameters.At != "" && parameters.Parent == "" {
+		errs = append(errs, field.Required(
+			field.NewPath("spec", "parameters", "parent"),
+			"required when at is set",
+		))
+	}
+	if parameters.Parent == in.Instance.Name {
+		errs = append(errs, field.Invalid(
+			field.NewPath("spec", "parameters", "parent"),
+			parameters.Parent,
+			"cannot branch from itself",
+		))
+	}
+
 	return controller.ValidationResult{Errors: errs}
 }

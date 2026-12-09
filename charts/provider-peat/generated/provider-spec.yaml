@@ -14,6 +14,22 @@ spec:
     engine:
       type: postgresql
   defaultVersion: "19"
+  parametersSchema:
+    openAPIV3Schema:
+      description: |-
+        Parameters declares instance-wide PEAT branch controls.
+
+        Parent names an OpenEverest Instance in the same namespace. At is an
+        optional PEAT timestamp or log position at which to branch.
+      properties:
+        at:
+          minLength: 1
+          type: string
+        parent:
+          maxLength: 253
+          minLength: 1
+          type: string
+      type: object
   release:
     version: 0.1.0
   topologies:
