@@ -1,0 +1,76 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: seaweedfs-s3-proxy
+  namespace: demo-storage
+data:
+  nginx.conf: |
+    events {}
+    http {
+      server {
+        listen 9000;
+        client_max_body_size 0;
+        location / {
+          proxy_pass https://seaweedfs-s3.demo-storage.svc:8334;
+          proxy_http_version 1.1;
+          proxy_set_header Host $http_host;
+          proxy_request_buffering off;
+          proxy_ssl_trusted_certificate /tls/ca.crt;
+          proxy_ssl_verify on;
+          proxy_ssl_server_name on;
+          proxy_ssl_name seaweedfs-s3.demo-storage.svc;
+        }
+      }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: seaweedfs-s3-proxy
+  namespace: demo-storage
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: seaweedfs-s3-proxy
+  template:
+    metadata:
+      labels:
+        app: seaweedfs-s3-proxy
+    spec:
+      containers:
+        - name: nginx
+          image: nginx:1.27-alpine
+          ports:
+            - containerPort: 9000
+          volumeMounts:
+            - name: config
+              mountPath: /etc/nginx/nginx.conf
+              subPath: nginx.conf
+              readOnly: true
+            - name: tls
+              mountPath: /tls
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: seaweedfs-s3-proxy
+        - name: tls
+          secret:
+            secretName: seaweedfs-conn
+            items:
+              - key: ca.crt
+                path: ca.crt
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: seaweedfs-s3-proxy
+  namespace: demo-storage
+spec:
+  selector:
+    app: seaweedfs-s3-proxy
+  ports:
+    - name: s3
+      port: 9000
+      targetPort: 9000

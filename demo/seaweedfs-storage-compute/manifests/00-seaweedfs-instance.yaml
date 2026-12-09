@@ -1,0 +1,25 @@
+apiVersion: core.openeverest.io/v1alpha1
+kind: Instance
+metadata:
+  name: seaweedfs
+  namespace: demo-storage
+spec:
+  providerRef:
+    name: provider-seaweedfs
+  components:
+    master:
+      type: seaweedfs
+      replicas: 1
+    volume:
+      type: seaweedfs
+      replicas: 1
+      storage:
+        size: 10Gi
+    filer:
+      type: seaweedfs
+      replicas: 1
+      storage:
+        size: 10Gi
+    s3:
+      type: seaweedfs
+      replicas: 1

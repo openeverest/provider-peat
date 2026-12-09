@@ -1,0 +1,46 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: seaweedfs-bucket-setup
+  namespace: demo-storage
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: boto
+          image: python:3.13-alpine
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              pip install -q --no-cache-dir boto3 >/dev/null 2>&1
+              python - <<'PY'
+              import os
+              import boto3
+              from botocore.config import Config
+
+              client = boto3.client(
+                  "s3",
+                  endpoint_url="http://seaweedfs-s3-proxy.demo-storage.svc:9000",
+                  region_name="us-east-1",
+                  aws_access_key_id=os.environ["AWS_ACCESS_KEY_ID"],
+                  aws_secret_access_key=os.environ["AWS_SECRET_ACCESS_KEY"],
+                  config=Config(s3={"addressing_style": "path"}),
+              )
+              buckets = [bucket["Name"] for bucket in client.list_buckets()["Buckets"]]
+              if "peat-demo" not in buckets:
+                  client.create_bucket(Bucket="peat-demo")
+              print("bucket=peat-demo")
+              PY
+          env:
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: seaweedfs-conn
+                  key: AWS_ACCESS_KEY_ID
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: seaweedfs-conn
+                  key: AWS_SECRET_ACCESS_KEY

@@ -78,6 +78,13 @@ publishes its login Secret, the provider writes `orders-conn` and
 `status.connectionSecretRef` on the OpenEverest `Instance`. A PEAT database in
 `Ready` may still be asleep; the first client connection wakes it.
 
+## Storage and compute separation demo
+
+[`demo/seaweedfs-storage-compute`](demo/seaweedfs-storage-compute/) uses
+provider-seaweedfs as PEAT's durable S3 object store. It writes 100,000 rows,
+waits for compute to reach zero, lists the surviving storage objects, then
+wakes a fresh PostgreSQL compute Pod and verifies the dataset fingerprint.
+
 ## Definition
 
 | Topology | Default | Description |
