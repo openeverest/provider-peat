@@ -139,8 +139,3 @@ require (
 )
 
 tool github.com/openeverest/provider-sdk
-
-// TODO: Add your operator dependency, e.g.:
-// require github.com/example/my-operator v1.0.0
-//
-// Then run: go mod tidy

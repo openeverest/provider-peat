@@ -20,11 +20,6 @@ func TestValidate(t *testing.T) {
 		want []string
 	}{
 		{fixture: "testdata/validate/minimal.yaml"},
-		// TODO: Add a fixture per rule, e.g.:
-		// {
-		//     fixture: "testdata/validate/even-replicas.yaml",
-		//     want:    []string{"spec.components[engine].replicas"},
-		// },
 	}
 
 	for _, tt := range tests {

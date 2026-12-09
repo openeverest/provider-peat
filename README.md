@@ -9,6 +9,12 @@ cluster-wide `Platform` is deliberately a separate prerequisite: it owns
 PostgreSQL compute, storage-controller, gateway, S3, and node-level storage
 configuration.
 
+## Compatibility
+
+| Provider | OpenEverest | PEAT release | Kubernetes |
+|---|---|---|---|
+| `0.1.x` | `2.0.0-alpha.1` | `release-2026-11-29.3` | `1.30+` |
+
 ## What the MVP supports
 
 - PostgreSQL versions 18 and 19.

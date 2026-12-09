@@ -21,15 +21,5 @@ import (
 func (p *Provider) Validate(in controller.ValidationInput) controller.ValidationResult {
 	var errs field.ErrorList
 
-	// TODO: Add the rules the Provider CR cannot declare, e.g.:
-	//
-	//   engine := in.Instance.Spec.Components[common.ComponentEngine]
-	//   if engine.Replicas != nil && *engine.Replicas%2 == 0 {
-	//       errs = append(errs, field.Invalid(
-	//           field.NewPath("spec", "components").Key(common.ComponentEngine).Child("replicas"),
-	//           *engine.Replicas, "must be an odd number",
-	//       ))
-	//   }
-
 	return controller.ValidationResult{Errors: errs}
 }
