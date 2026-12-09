@@ -172,7 +172,7 @@ install-crds: ## Install OpenEverest CRDs (and your operator's CRDs) into the cl
 	kubectl apply -f https://raw.githubusercontent.com/openeverest/openeverest/$(OPENEVEREST_BRANCH)/config/crd/bases/backup.openeverest.io_restores.yaml
 	kubectl apply -f https://raw.githubusercontent.com/openeverest/openeverest/$(OPENEVEREST_BRANCH)/config/crd/bases/backup.openeverest.io_backupstorages.yaml
 	kubectl apply --server-side -f https://github.com/Zabaca/peat/releases/download/$(PEAT_RELEASE)/peat.yaml
-	kubectl -n peat-system scale deployment peat-operator --replicas=0 --wait=false
+	kubectl -n peat-system scale deployment peat-operator --replicas=0
 
 .PHONY: deploy-provider-ci
 deploy-provider-ci: helm-deps ## Deploy the provider via Helm for CI (IMG must already be imported into k3d).
