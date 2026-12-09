@@ -10,6 +10,10 @@
 # common.ProviderName and the chart's provider.name value.
 name: peat
 
+# Instance-wide parameters used by the branching plugin to create a child PEAT
+# Database whose storage timeline starts from an existing Instance.
+parametersSchema: Parameters
+
 # Components map logical component names to their type.
 # The type must match a key in versions.yaml's componentTypes.
 # Add parametersSchema to reference a Go type from components/types.go

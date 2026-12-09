@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"encoding/json"
 	"fmt"
 	"strconv"
 
@@ -14,6 +15,7 @@ import (
 
 	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
 
+	"github.com/openeverest/provider-peat/definition"
 	"github.com/openeverest/provider-peat/internal/common"
 )
 
@@ -65,20 +67,37 @@ func (p *Provider) Sync(c *controller.Context) error {
 		return fmt.Errorf("instance %q has no %q component", c.Name(), common.ComponentEngine)
 	}
 
-	db, err := newDatabase(c.Name(), c.Namespace(), engine.Version)
+	parameters, err := readParameters(c.Spec().Parameters)
+	if err != nil {
+		return fmt.Errorf("read PEAT parameters: %w", err)
+	}
+	db, err := newDatabase(c.Name(), c.Namespace(), engine.Version, parameters)
 	if err != nil {
 		return fmt.Errorf("build PEAT Database: %w", err)
 	}
 	return c.Apply(db)
 }
 
-func newDatabase(name, namespace, version string) (*unstructured.Unstructured, error) {
+func newDatabase(
+	name, namespace, version string,
+	parameters definition.Parameters,
+) (*unstructured.Unstructured, error) {
 	pgVersion, err := strconv.Atoi(version)
 	if err != nil {
 		return nil, fmt.Errorf("invalid PostgreSQL version %q", version)
 	}
 	if pgVersion != 18 && pgVersion != 19 {
 		return nil, fmt.Errorf("unsupported PostgreSQL version %q", version)
+	}
+
+	spec := map[string]any{
+		"pgVersion": int64(pgVersion),
+	}
+	if parameters.Parent != "" {
+		spec["parent"] = parameters.Parent
+	}
+	if parameters.At != "" {
+		spec["at"] = parameters.At
 	}
 
 	db := &unstructured.Unstructured{
@@ -89,13 +108,22 @@ func newDatabase(name, namespace, version string) (*unstructured.Unstructured, e
 				"name":      name,
 				"namespace": namespace,
 			},
-			"spec": map[string]any{
-				"pgVersion": int64(pgVersion),
-			},
+			"spec": spec,
 		},
 	}
 	db.SetGroupVersionKind(databaseGVK)
 	return db, nil
+}
+
+func readParameters(raw *runtime.RawExtension) (definition.Parameters, error) {
+	var parameters definition.Parameters
+	if raw == nil || len(raw.Raw) == 0 {
+		return parameters, nil
+	}
+	if err := json.Unmarshal(raw.Raw, &parameters); err != nil {
+		return parameters, err
+	}
+	return parameters, nil
 }
 
 // Status translates PEAT's Database phase and login objects into OpenEverest status.

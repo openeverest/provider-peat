@@ -24,8 +24,9 @@ configuration.
 - Owner-reference cleanup when an `Instance` is deleted.
 
 It does not expose replicas, CPU/memory, storage sizing, backups, restore,
-monitoring, branching, or PEAT move/sleep controls. Those belong in later,
-separately designed additions after the base integration is proven.
+monitoring, or PEAT move/sleep controls. Branching is available through the
+provider's instance-wide `parent` and optional `at` parameters for integration
+with the OpenEverest branching plugin.
 
 ## Prerequisites
 

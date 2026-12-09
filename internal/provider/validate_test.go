@@ -20,6 +20,10 @@ func TestValidate(t *testing.T) {
 		want []string
 	}{
 		{fixture: "testdata/validate/minimal.yaml"},
+		{
+			fixture: "testdata/validate/at-without-parent.yaml",
+			want:    []string{"spec.parameters.parent"},
+		},
 	}
 
 	for _, tt := range tests {
