@@ -1,5 +1,5 @@
-Verified demo output
-====================
+Verified demo output (provider-peat 0.1.1, plugin-branching 0.2.2)
+===================================================================
 
 Write:
 
@@ -9,11 +9,11 @@ Write:
 
 Compute before sleep:
 
-  compute-demo-67cdccdcfd-8prs7  UID 85aa8874-9d31-4b10-973b-ab562a7ddc30  Running
+  compute-demo-*  Running
 
 SeaweedFS S3 after the write:
 
-  objects=8 bytes=76167079
+  objects=12 bytes=126503598
   prefixes=pageserver,safekeeper,storage-controller
 
 After the one-minute idle timeout:
@@ -26,7 +26,7 @@ After the one-minute idle timeout:
   seaweedfs-s3-*          Running true
   seaweedfs-volume-0      Running true
 
-  objects=8 bytes=76167079
+  objects=12 bytes=126503598
   prefixes=pageserver,safekeeper,storage-controller
 
 Reconnect and wake:
@@ -35,9 +35,31 @@ Reconnect and wake:
 --------+------------+----------------------------------
  100000 | 38 MB      | e71b17d1fcc7c58c2448634413346542
 
-  wake_seconds=9
+  wake_seconds=13
   phase=Ready awake=true
-  compute-demo-67cdccdcfd-7wtqr  UID 8dcedc98-b6cd-405e-8375-230347b4cc87  Running
+  compute-demo-*  Running
 
 Result: the durable relation and S3 object set survived compute disappearing;
 the reconnect created a different PostgreSQL compute Pod.
+
+Branch:
+
+  PHASE   INSTANCE   COPY            DURATION
+  Ready   demo-dev   peat-timeline   6.204s
+  branch_parameters={"parent":"demo"}
+  database_parent=demo phase=Ready
+
+Parent after branch:
+
+  rows   | parent_marker
+--------+---------------
+ 100001 |             1
+
+Child after writing to its own timeline:
+
+  rows   | parent_marker | branch_marker
+--------+---------------+--------------
+ 100001 |             0 |             1
+
+Result: the child inherited the original 100,000-row history and then diverged
+from the parent. The parent's post-branch row never appeared in the child.

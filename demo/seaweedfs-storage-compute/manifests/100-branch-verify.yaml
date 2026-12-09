@@ -1,0 +1,50 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: peat-branch-child-verify
+  namespace: demo
+spec:
+  restartPolicy: Never
+  containers:
+    - name: psql
+      image: postgres:19-alpine
+      command: ["sh", "-ec"]
+      args:
+        - |
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          INSERT INTO decoupling_demo VALUES (100002, 'branch-only') ON CONFLICT (id) DO NOTHING;
+          SELECT count(*) AS rows,
+                 (SELECT count(*) FROM decoupling_demo WHERE id = 100001) AS parent_marker,
+                 (SELECT count(*) FROM decoupling_demo WHERE id = 100002) AS branch_marker
+          FROM decoupling_demo;
+          SELECT 1 / (CASE WHEN
+            EXISTS (SELECT 1 FROM decoupling_demo WHERE id = 100001) OR
+            NOT EXISTS (SELECT 1 FROM decoupling_demo WHERE id = 100002)
+            THEN 0 ELSE 1 END) AS isolated;
+          SQL
+      env:
+        - name: PGUSER
+          valueFrom: {secretKeyRef: {name: demo-dev-conn, key: username}}
+        - name: PGPASSWORD
+          valueFrom: {secretKeyRef: {name: demo-dev-conn, key: password}}
+        - name: PGHOST
+          valueFrom: {secretKeyRef: {name: demo-dev-conn, key: serviceHost}}
+        - name: PGPORT
+          valueFrom: {secretKeyRef: {name: demo-dev-conn, key: port}}
+        - name: PGDATABASE
+          valueFrom: {secretKeyRef: {name: demo-dev-conn, key: database}}
+        - name: PGSSLMODE
+          value: verify-full
+        - name: PGSSLROOTCERT
+          value: /tls/ca.crt
+      volumeMounts:
+        - name: tls
+          mountPath: /tls
+          readOnly: true
+  volumes:
+    - name: tls
+      secret:
+        secretName: demo-dev-conn
+        items:
+          - key: ca.crt
+            path: ca.crt

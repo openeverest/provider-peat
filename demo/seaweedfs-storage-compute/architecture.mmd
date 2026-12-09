@@ -1,5 +1,7 @@
 flowchart LR
-  API[OpenEverest] -->|provider-peat 0.1.0| Database[PEAT Database]
+  API[OpenEverest] -->|provider-peat 0.1.1| Database[PEAT Database]
+  API -->|plugin-branching 0.2.2| Branch[Child PEAT Instance<br/>copy-on-write timeline]
+  Branch -->|parent: demo| Database
   Database --> Compute[PostgreSQL compute<br/>awake only while needed]
   Database --> Pages[Pageserver]
   Database --> WAL[Safekeeper WAL]
