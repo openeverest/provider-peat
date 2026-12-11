@@ -45,7 +45,11 @@ setup() {
 		--wait --timeout 8m
 	$HELM upgrade --install provider-peat \
 		oci://ghcr.io/openeverest/charts/provider-peat \
-		--version 0.1.0 --namespace provider-system --create-namespace \
+		--version 0.1.1 --namespace provider-system --create-namespace \
+		--wait --timeout 5m
+	$HELM upgrade --install plugin-branching \
+		oci://ghcr.io/solanicaio/charts/plugin-branching \
+		--version 0.2.2 --namespace everest-system \
 		--wait --timeout 5m
 
 	$KUBECTL apply -f "$ROOT/manifests/00-seaweedfs-instance.yaml"
@@ -91,7 +95,9 @@ snapshot_s3() {
 prove() {
 	require "$KUBECTL"
 
+	$KUBECTL -n demo delete branch demo-dev --ignore-not-found --wait=true --timeout=300s
 	$KUBECTL -n demo delete pod peat-demo-write peat-demo-read \
+		peat-branch-parent-write peat-branch-child-verify \
 		--ignore-not-found --wait=true
 
 	echo "=== 1. Write data through PEAT ==="
@@ -146,6 +152,28 @@ prove() {
 	echo "wake_seconds=$((SECONDS-started))"
 	echo "compute_after=$new_uid"
 	echo "proof complete: same data, different compute Pod"
+
+	echo "=== 6. Create an OpenEverest PEAT branch ==="
+	$KUBECTL apply -f "$ROOT/manifests/80-peat-branch.yaml"
+	$KUBECTL -n demo wait branch/demo-dev \
+		--for=jsonpath='{.status.phase}'=Ready --timeout=10m
+	$KUBECTL -n demo get branch demo-dev \
+		-o custom-columns=PHASE:.status.phase,INSTANCE:.status.instance,COPY:.status.copyMethod,DURATION:.status.duration
+	$KUBECTL -n demo get instance demo-dev \
+		-o jsonpath='branch_parameters={.spec.parameters} ready={.status.conditions[?(@.type=="Ready")].status}{"\n"}'
+	$KUBECTL -n demo get database demo-dev \
+		-o jsonpath='database_parent={.spec.parent} phase={.status.phase}{"\n"}'
+
+	echo "=== 7. Prove parent and branch writes diverge ==="
+	$KUBECTL apply -f "$ROOT/manifests/90-parent-marker.yaml"
+	$KUBECTL -n demo wait pod/peat-branch-parent-write \
+		--for=jsonpath='{.status.phase}'=Succeeded --timeout=5m
+	$KUBECTL -n demo logs peat-branch-parent-write
+	$KUBECTL apply -f "$ROOT/manifests/100-branch-verify.yaml"
+	$KUBECTL -n demo wait pod/peat-branch-child-verify \
+		--for=jsonpath='{.status.phase}'=Succeeded --timeout=5m
+	$KUBECTL -n demo logs peat-branch-child-verify
+	echo "branch proof complete: shared history, isolated writes"
 }
 
 cleanup() {
@@ -155,6 +183,7 @@ cleanup() {
 		peat-gateway peat-system --ignore-not-found --wait=false
 	$HELM uninstall provider-peat -n provider-system 2>/dev/null || true
 	$HELM uninstall provider-seaweedfs -n provider-system 2>/dev/null || true
+	$HELM uninstall plugin-branching -n everest-system 2>/dev/null || true
 	$HELM uninstall everest-core -n everest-system 2>/dev/null || true
 	echo "Kubernetes cleanup requested. Check persistent volumes retained by the storage class."
 }

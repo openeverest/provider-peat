@@ -1,0 +1,11 @@
+apiVersion: plugin-branching.plugins.openeverest.io/v1alpha1
+kind: Branch
+metadata:
+  name: demo-dev
+  namespace: demo
+spec:
+  instanceRef:
+    name: demo
+  method: Snapshot
+  instanceName: demo-dev
+  deletionPolicy: Delete
