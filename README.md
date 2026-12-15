@@ -202,6 +202,20 @@ Tests cover version mapping, PEAT status parsing, connection data, and a
 Chainsaw lifecycle that creates an `Instance`, simulates PEAT readiness, and
 verifies owner-based cleanup. See [`test/integration/README.md`](test/integration/README.md).
 
+### Release
+
+The provider release is the `Chart.yaml` `appVersion`, committed before the
+tag:
+
+1. Run `make bump VERSION=X.Y.Z`, which sets `version` and `appVersion` in
+   `Chart.yaml` and runs `make generate` to stamp the release into the
+   Provider's `spec.release.version`. Commit the result through a pull request
+   and merge it. A pre-release (`X.Y.Z-rc1`) needs its own bump commit too.
+2. Tag that commit `vX.Y.Z` and push the tag. The image build and the chart
+   release run `go tool provider-sdk verify --release --version X.Y.Z` first,
+   and fail unless the tagged commit is stamped with `X.Y.Z` and built against
+   a released OpenEverest.
+
 ## Known limitations
 
 - PEAT is a platform operator rather than a per-database operator. Platform
