@@ -28,6 +28,11 @@ monitoring, or PEAT move/sleep controls. Branching is available through the
 provider's instance-wide `parent` and optional `at` parameters for integration
 with the OpenEverest branching plugin.
 
+The supported, ignored-for-compatibility, and provider-managed fields are
+defined in the [provider contract](PROVIDER_CONTRACT.md). Keep that contract in
+mind before adding fields that PEAT already supports: a field is not supported
+by this provider until it is both reconciled and reflected in status.
+
 ## Prerequisites
 
 1. OpenEverest v2 CRDs and controller.

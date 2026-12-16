@@ -59,5 +59,8 @@ Helm chart template    ──▶  .Files.Get "generated/provider-spec.yaml"
 
 Run `make generate` to regenerate all generated files.
 
-This MVP deliberately models only PEAT's `pgVersion`. The PEAT `Platform`,
-node-local storage, and S3 credentials remain cluster-level prerequisites.
+This MVP deliberately models only PEAT's `pgVersion` plus the `parent`/`at`
+branch parameters. The PEAT `Platform`, node-local storage, and S3 credentials
+remain cluster-level prerequisites. See
+[`../PROVIDER_CONTRACT.md`](../PROVIDER_CONTRACT.md) before exposing another
+PEAT field through the provider.

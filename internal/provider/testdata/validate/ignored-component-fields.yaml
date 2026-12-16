@@ -1,0 +1,27 @@
+apiVersion: core.openeverest.io/v1alpha1
+kind: Instance
+metadata:
+  name: legacy-fields
+spec:
+  providerRef:
+    name: peat
+  version: "19"
+  topology:
+    type: single
+  components:
+    engine:
+      type: postgresql
+      version: "19"
+      image: example.invalid/peat/custom:latest
+      storage:
+        size: 10Gi
+      resources:
+        requests:
+          cpu: 250m
+          memory: 512Mi
+      replicas: 2
+      schedulingPolicy:
+        nodeSelector:
+          example.invalid/pool: database
+      service:
+        serviceType: ClusterIP

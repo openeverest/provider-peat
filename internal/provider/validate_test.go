@@ -1,10 +1,18 @@
 package provider
 
 import (
+	"strings"
 	"testing"
 
-	"github.com/stretchr/testify/assert"
+	corev1 "k8s.io/api/core/v1"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
+	commonv1alpha1 "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
+	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
 	"github.com/openeverest/openeverest/v2/provider-runtime/controller/validationtest"
 )
 
@@ -15,7 +23,8 @@ func TestValidate(t *testing.T) {
 	v := validationtest.New(t, New(), "../../charts/provider-peat/generated/provider-spec.yaml")
 
 	tests := []struct {
-		fixture string
+		fixture      string
+		wantWarnings []string
 		// want lists the field paths of the expected errors.
 		want []string
 	}{
@@ -23,6 +32,18 @@ func TestValidate(t *testing.T) {
 		{
 			fixture: "testdata/validate/at-without-parent.yaml",
 			want:    []string{"spec.parameters.parent"},
+		},
+		{
+			fixture: "testdata/validate/ignored-component-fields.yaml",
+			want:    nil,
+			wantWarnings: []string{
+				"spec.components[engine].image",
+				"spec.components[engine].storage",
+				"spec.components[engine].resources",
+				"spec.components[engine].replicas",
+				"spec.components[engine].schedulingPolicy",
+				"spec.components[engine].service",
+			},
 		},
 	}
 
@@ -36,6 +57,59 @@ func TestValidate(t *testing.T) {
 				got = append(got, err.Field)
 			}
 			assert.Equal(t, tt.want, got, "errors: %v", res.Errors)
+			assert.ElementsMatch(t, tt.wantWarnings, warningPaths(res.Warnings), "warnings: %v", res.Warnings)
 		})
 	}
+}
+
+func warningPaths(warnings []string) []string {
+	paths := make([]string, 0, len(warnings))
+	for _, warning := range warnings {
+		if path, _, ok := strings.Cut(warning, ":"); ok {
+			paths = append(paths, path)
+		}
+	}
+	return paths
+}
+
+func TestValidateWarnsForIgnoredFields(t *testing.T) {
+	t.Parallel()
+
+	replicas := int32(2)
+	instance := &corev1alpha1.Instance{
+		Spec: corev1alpha1.InstanceSpec{
+			Topology: &corev1alpha1.TopologySpec{Type: "single"},
+			Components: map[string]corev1alpha1.ComponentSpec{
+				"engine": {
+					Type:             "postgresql",
+					Version:          "19",
+					Image:            "example.invalid/postgres:custom",
+					Storage:          &corev1alpha1.Storage{},
+					Resources:        &corev1.ResourceRequirements{},
+					Replicas:         &replicas,
+					SchedulingPolicy: &commonv1alpha1.SchedulingPolicy{},
+					Service:          &corev1alpha1.Service{},
+				},
+			},
+			Backup:        &corev1alpha1.InstanceBackupSpec{},
+			DataSource:    &backupv1alpha1.DataSource{},
+			UserSecretRef: &commonv1alpha1.SecretRef{Name: "legacy-user"},
+			Monitoring:    &corev1alpha1.InstanceMonitoringSpec{},
+		},
+	}
+
+	result := New().Validate(controller.ValidationInput{Instance: instance})
+	require.Empty(t, result.Errors)
+	assert.ElementsMatch(t, []string{
+		"spec.backup: accepted for backward compatibility but unsupported by provider-peat; the value is ignored",
+		"spec.dataSource: accepted for backward compatibility but unsupported by provider-peat; the value is ignored",
+		"spec.userSecretRef: accepted for backward compatibility but unsupported by provider-peat; the value is ignored",
+		"spec.monitoring: accepted for backward compatibility but unsupported by provider-peat; the value is ignored",
+		"spec.components[engine].image: accepted for backward compatibility but unsupported by provider-peat; the value is ignored",
+		"spec.components[engine].storage: accepted for backward compatibility but unsupported by provider-peat; the value is ignored",
+		"spec.components[engine].resources: accepted for backward compatibility but unsupported by provider-peat; the value is ignored",
+		"spec.components[engine].replicas: accepted for backward compatibility but unsupported by provider-peat; the value is ignored",
+		"spec.components[engine].schedulingPolicy: accepted for backward compatibility but unsupported by provider-peat; the value is ignored",
+		"spec.components[engine].service: accepted for backward compatibility but unsupported by provider-peat; the value is ignored",
+	}, result.Warnings)
 }
