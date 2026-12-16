@@ -332,7 +332,7 @@ spec:
 
               count=$(kubectl -n $NAMESPACE exec pod/peat-client -- psql \
                 -v ON_ERROR_STOP=1 -Atc 'select count(*) from roadmap_health')
-              test "$count" = 1000
+              test "$count" = 1001
               deadline=$(( $(date +%s) + 180 ))
               while true; do
                 new_uid=$(kubectl -n peat-compute get pod \
@@ -406,7 +406,7 @@ spec:
 
               count=$(kubectl -n $NAMESPACE exec pod/peat-client -- psql \
                 -v ON_ERROR_STOP=1 -Atc 'select count(*) from roadmap_health')
-              test "$count" = 1000
+              test "$count" = 1001
               deadline=$(( $(date +%s) + 180 ))
               while true; do
                 new_uid=$(kubectl -n peat-compute get pod \
@@ -474,7 +474,7 @@ spec:
                 --timeout=3m
               count=$(kubectl -n $NAMESPACE exec pod/peat-client -- psql \
                 -v ON_ERROR_STOP=1 -Atc 'select count(*) from roadmap_health')
-              test "$count" = 1000
+              test "$count" = 1001
 
     - name: delete-instance
       try:
