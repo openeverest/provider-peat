@@ -21,15 +21,23 @@ spec:
 
         Parent names an OpenEverest Instance in the same namespace. At is an
         optional PEAT timestamp or log position at which to branch. IdleAfter
-        overrides the Platform's compute idle timeout for this Database.
+        overrides the Platform's compute idle timeout for this Database. Closed
+        keeps the database asleep and unavailable. Stop is a one-shot request token;
+        a new value asks PEAT to stop again.
       properties:
         at:
           minLength: 1
           type: string
+        closed:
+          type: boolean
         idleAfter:
           pattern: ^[0-9]+(s|m|h|d)$
           type: string
         parent:
+          maxLength: 253
+          minLength: 1
+          type: string
+        stop:
           maxLength: 253
           minLength: 1
           type: string
@@ -45,6 +53,13 @@ spec:
       sections:
         basicInfo:
           components:
+            closed:
+              fieldParams:
+                defaultValue: false
+                helperText: Keep the database asleep and refuse new connections.
+                label: Closed
+              path: spec.parameters.closed
+              uiType: toggle
             idleAfter:
               fieldParams:
                 helperText: A duration such as 30m, 1h or 1d. Leave empty to use the Platform setting.
@@ -76,6 +91,13 @@ spec:
                     min: 0.25
               groupType: line
               uiType: group
+            stop:
+              fieldParams:
+                helperText: Change this value to ask PEAT to stop again. The next client connection wakes it.
+                label: Stop request token
+                placeholder: Optional unique token
+              path: spec.parameters.stop
+              uiType: text
             version:
               fieldParams:
                 label: Version

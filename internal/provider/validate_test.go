@@ -51,6 +51,11 @@ func TestValidate(t *testing.T) {
 			fixture: "testdata/validate/invalid-idle-after.yaml",
 			want:    []string{"spec.parameters.idleAfter"},
 		},
+		{fixture: "testdata/validate/lifecycle-controls.yaml"},
+		{
+			fixture: "testdata/validate/empty-stop-token.yaml",
+			want:    []string{"spec.parameters.stop"},
+		},
 	}
 
 	for _, tt := range tests {

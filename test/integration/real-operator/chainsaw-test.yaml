@@ -287,6 +287,103 @@ spec:
               kubectl -n $NAMESPACE get database/peat-real \
                 -o jsonpath='{.status.phase}{" "}{.status.awake}{"\n"}'
 
+    - name: explicit-stop-and-wake
+      try:
+        - script:
+            content: |
+              set -eu
+              old_uid=$(kubectl -n peat-compute get pod \
+                -l compute=peat-real \
+                -o jsonpath='{.items[0].metadata.uid}')
+              kubectl -n $NAMESPACE patch instance peat-real \
+                --type=merge \
+                -p '{"spec":{"parameters":{"idleAfter":"1m","stop":"peat-011-stop-1"}}}'
+              kubectl -n $NAMESPACE wait database/peat-real \
+                --for=jsonpath='{.spec.requests.stop}'=peat-011-stop-1 \
+                --timeout=1m
+              kubectl -n $NAMESPACE wait database/peat-real \
+                --for=jsonpath='{.status.answered.stop}'=peat-011-stop-1 \
+                --timeout=3m
+              kubectl -n $NAMESPACE wait database/peat-real \
+                --for=jsonpath='{.status.awake}'=false \
+                --timeout=1m
+              if kubectl -n peat-compute get pod -l compute=peat-real \
+                --no-headers | grep -q .; then
+                echo "explicit stop left compute running" >&2
+                exit 1
+              fi
+              deadline=$(( $(date +%s) + 60 ))
+              while [ "$(kubectl -n $NAMESPACE get secret peat-real-conn \
+                -o jsonpath='{.data.stop\.answered}' 2>/dev/null | base64 -d)" != peat-011-stop-1 ]; do
+                if [ "$(date +%s)" -ge "$deadline" ]; then
+                  echo "stop acknowledgement was not published" >&2
+                  exit 1
+                fi
+                sleep 2
+              done
+
+              count=$(kubectl -n $NAMESPACE exec pod/peat-client -- psql \
+                -v ON_ERROR_STOP=1 -Atc 'select count(*) from roadmap_health')
+              test "$count" = 1000
+              deadline=$(( $(date +%s) + 180 ))
+              while true; do
+                new_uid=$(kubectl -n peat-compute get pod \
+                  -l compute=peat-real \
+                  --field-selector=status.phase=Running \
+                  -o jsonpath='{.items[0].metadata.uid}' 2>/dev/null || true)
+                if [ -n "$new_uid" ] && [ "$new_uid" != "$old_uid" ]; then
+                  break
+                fi
+                if [ "$(date +%s)" -ge "$deadline" ]; then
+                  echo "explicit stop did not wake with a new compute" >&2
+                  exit 1
+                fi
+                sleep 5
+              done
+
+              kubectl -n $NAMESPACE patch instance peat-real \
+                --type=merge \
+                -p '{"spec":{"parameters":{"idleAfter":"1m","stop":"peat-011-stop-1"}}}'
+              sleep 15
+              test "$(kubectl -n $NAMESPACE get database peat-real \
+                -o jsonpath='{.status.awake}')" = true
+              repeated_uid=$(kubectl -n peat-compute get pod \
+                -l compute=peat-real \
+                -o jsonpath='{.items[0].metadata.uid}')
+              test "$repeated_uid" = "$new_uid"
+
+    - name: close-and-open
+      try:
+        - script:
+            content: |
+              set -eu
+              kubectl -n $NAMESPACE patch instance peat-real \
+                --type=merge \
+                -p '{"spec":{"parameters":{"idleAfter":"1m","stop":"peat-011-stop-1","closed":true}}}'
+              kubectl -n $NAMESPACE wait database/peat-real \
+                --for=jsonpath='{.status.phase}'=Closed \
+                --timeout=3m
+              if kubectl -n $NAMESPACE exec pod/peat-client -- \
+                env PGCONNECT_TIMEOUT=5 psql -Atc 'select 1' >/dev/null 2>&1; then
+                echo "closed database accepted a connection" >&2
+                exit 1
+              fi
+              if kubectl -n peat-compute get pod -l compute=peat-real \
+                --no-headers 2>/dev/null | grep -q .; then
+                echo "closed database left compute running" >&2
+                exit 1
+              fi
+
+              kubectl -n $NAMESPACE patch instance peat-real \
+                --type=merge \
+                -p '{"spec":{"parameters":{"idleAfter":"1m","stop":"peat-011-stop-1","closed":false}}}'
+              kubectl -n $NAMESPACE wait database/peat-real \
+                --for=jsonpath='{.status.phase}'=Ready \
+                --timeout=3m
+              count=$(kubectl -n $NAMESPACE exec pod/peat-client -- psql \
+                -v ON_ERROR_STOP=1 -Atc 'select count(*) from roadmap_health')
+              test "$count" = 1000
+
     - name: delete-instance
       try:
         - script:

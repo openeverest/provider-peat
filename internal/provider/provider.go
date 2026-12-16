@@ -148,6 +148,12 @@ func newDatabase(
 	if parameters.IdleAfter != "" {
 		spec["idleAfter"] = parameters.IdleAfter
 	}
+	if parameters.Closed {
+		spec["closed"] = true
+	}
+	if parameters.Stop != "" {
+		spec["requests"] = map[string]any{"stop": parameters.Stop}
+	}
 	if engine.Resources != nil {
 		memory := make(map[string]any, 2)
 		if request, ok := engine.Resources.Requests[corev1.ResourceMemory]; ok {
@@ -244,6 +250,14 @@ func (p *Provider) Status(c *controller.Context) (controller.Status, error) {
 }
 
 func (p *Provider) readyStatus(c *controller.Context, status peatDatabaseStatus) (controller.Status, error) {
+	parameters, err := readParameters(c.Spec().Parameters)
+	if err != nil {
+		return controller.Status{}, fmt.Errorf("read PEAT parameters: %w", err)
+	}
+	if pending, ok := stopProgressStatus(parameters.Stop, status); ok {
+		return pending, nil
+	}
+
 	loginSecretName := status.LoginSecret
 	if loginSecretName == "" {
 		loginSecretName = c.Name() + "-login"
@@ -271,15 +285,18 @@ func (p *Provider) readyStatus(c *controller.Context, status peatDatabaseStatus)
 			details.AdditionalProperties["ca.crt"] = certificate
 		}
 	}
+	if parameters.Stop != "" {
+		details.AdditionalProperties["stop.requested"] = parameters.Stop
+	}
+	if status.AnsweredStop != "" {
+		details.AdditionalProperties["stop.answered"] = status.AnsweredStop
+	}
 
 	return readyWithPeatStatus(details, status), nil
 }
 
 func readyWithPeatStatus(details controller.ConnectionDetails, status peatDatabaseStatus) controller.Status {
-	desiredReplicas := int32(1)
-	if status.Awake != nil && !*status.Awake {
-		desiredReplicas = 0
-	}
+	desired := desiredReplicas(status.Awake)
 	if status.PGVersion != 0 {
 		details.AdditionalProperties["pgVersion"] = strconv.FormatInt(status.PGVersion, 10)
 	}
@@ -302,7 +319,7 @@ func readyWithPeatStatus(details controller.ConnectionDetails, status peatDataba
 	}
 	out := controller.ReadyWithConnectionDetails(details).
 		WithAvailable(controller.Available).
-		WithDesiredReplicas(common.ComponentEngine, desiredReplicas)
+		WithDesiredReplicas(common.ComponentEngine, desired)
 	out.Message = message
 	if status.Resize != "" {
 		out = out.WithOperation(
@@ -312,6 +329,26 @@ func readyWithPeatStatus(details controller.ConnectionDetails, status peatDataba
 		)
 	}
 	return out
+}
+
+func desiredReplicas(awake *bool) int32 {
+	if awake != nil && !*awake {
+		return 0
+	}
+	return 1
+}
+
+func stopProgressStatus(requested string, status peatDatabaseStatus) (controller.Status, bool) {
+	if requested != "" && status.AnsweredStop != requested {
+		return controller.Progressing(
+			fmt.Sprintf("waiting for PEAT stop request %q to be acknowledged", requested),
+		).WithDesiredReplicas(common.ComponentEngine, desiredReplicas(status.Awake)), true
+	}
+	if status.Stopping != "" {
+		return controller.Progressing("PEAT is stopping the database compute").
+			WithDesiredReplicas(common.ComponentEngine, desiredReplicas(status.Awake)), true
+	}
+	return controller.Status{}, false
 }
 
 func connectionDetailsFromSecret(secret *corev1.Secret) controller.ConnectionDetails {
@@ -347,6 +384,8 @@ type peatDatabaseStatus struct {
 	Memory             peatMemoryStatus
 	Resize             string
 	Move               peatMoveStatus
+	AnsweredStop       string
+	Stopping           string
 }
 
 type peatMemoryStatus struct {
@@ -414,6 +453,17 @@ func readDatabaseStatus(db *unstructured.Unstructured) (peatDatabaseStatus, erro
 	}
 	if status.Move.Message, _, err = unstructured.NestedString(db.Object, "status", "move", "message"); err != nil {
 		return status, fmt.Errorf("read PEAT Database status.move.message: %w", err)
+	}
+	if status.AnsweredStop, _, err = unstructured.NestedString(
+		db.Object,
+		"status",
+		"answered",
+		"stop",
+	); err != nil {
+		return status, fmt.Errorf("read PEAT Database status.answered.stop: %w", err)
+	}
+	if status.Stopping, _, err = unstructured.NestedString(db.Object, "status", "stopping"); err != nil {
+		return status, fmt.Errorf("read PEAT Database status.stopping: %w", err)
 	}
 	return status, nil
 }

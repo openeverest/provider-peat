@@ -82,7 +82,11 @@ func TestNewDatabaseComputePolicy(t *testing.T) {
 				corev1.ResourceMemory: resource.MustParse("768Mi"),
 			},
 		},
-	}, definition.Parameters{IdleAfter: "5m"})
+	}, definition.Parameters{
+		IdleAfter: "5m",
+		Closed:    true,
+		Stop:      "maintenance-1",
+	})
 	require.NoError(t, err)
 
 	idleAfter, found, err := unstructured.NestedString(db.Object, "spec", "idleAfter")
@@ -97,19 +101,29 @@ func TestNewDatabaseComputePolicy(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, found)
 	assert.Equal(t, "768Mi", limit)
+	closed, found, err := unstructured.NestedBool(db.Object, "spec", "closed")
+	require.NoError(t, err)
+	require.True(t, found)
+	assert.True(t, closed)
+	stop, found, err := unstructured.NestedString(db.Object, "spec", "requests", "stop")
+	require.NoError(t, err)
+	require.True(t, found)
+	assert.Equal(t, "maintenance-1", stop)
 }
 
 func TestReadParameters(t *testing.T) {
 	t.Parallel()
 
 	parameters, err := readParameters(&runtime.RawExtension{
-		Raw: []byte(`{"parent":"orders","at":"0/16B6C50","idleAfter":"5m"}`),
+		Raw: []byte(`{"parent":"orders","at":"0/16B6C50","idleAfter":"5m","closed":true,"stop":"maintenance-1"}`),
 	})
 	require.NoError(t, err)
 	assert.Equal(t, definition.Parameters{
 		Parent:    "orders",
 		At:        "0/16B6C50",
 		IdleAfter: "5m",
+		Closed:    true,
+		Stop:      "maintenance-1",
 	}, parameters)
 }
 
@@ -129,7 +143,11 @@ func TestReadDatabaseStatus(t *testing.T) {
 				"request": "512Mi",
 				"limit":   "1Gi",
 			},
-			"resize": "waiting for room on a machine",
+			"resize":   "waiting for room on a machine",
+			"stopping": "2026-12-16T17:00:00Z",
+			"answered": map[string]any{
+				"stop": "maintenance-1",
+			},
 			"move": map[string]any{
 				"state":   "comparing",
 				"message": "comparing row counts",
@@ -156,6 +174,8 @@ func TestReadDatabaseStatus(t *testing.T) {
 			State:   "comparing",
 			Message: "comparing row counts",
 		},
+		AnsweredStop: "maintenance-1",
+		Stopping:     "2026-12-16T17:00:00Z",
 	}, status)
 }
 
@@ -227,6 +247,32 @@ func TestConnectionObjectRequests(t *testing.T) {
 		requests[0].NamespacedName,
 		requests[1].NamespacedName,
 	})
+}
+
+func TestStopProgressStatus(t *testing.T) {
+	t.Parallel()
+
+	awake := true
+	status, pending := stopProgressStatus("maintenance-2", peatDatabaseStatus{
+		Awake:        &awake,
+		AnsweredStop: "maintenance-1",
+	})
+	require.True(t, pending)
+	assert.False(t, status.Converged)
+	assert.Equal(t, `waiting for PEAT stop request "maintenance-2" to be acknowledged`, status.Message)
+
+	status, pending = stopProgressStatus("maintenance-2", peatDatabaseStatus{
+		Awake:        &awake,
+		AnsweredStop: "maintenance-2",
+		Stopping:     "2026-12-16T17:00:00Z",
+	})
+	require.True(t, pending)
+	assert.Equal(t, "PEAT is stopping the database compute", status.Message)
+
+	_, pending = stopProgressStatus("maintenance-2", peatDatabaseStatus{
+		AnsweredStop: "maintenance-2",
+	})
+	assert.False(t, pending)
 }
 
 func TestConnectionDetailsFromSecret(t *testing.T) {
