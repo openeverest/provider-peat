@@ -368,11 +368,21 @@ spec:
                 echo "closed database accepted a connection" >&2
                 exit 1
               fi
-              if kubectl -n peat-compute get pod -l compute=peat-real \
-                --no-headers 2>/dev/null | grep -q .; then
-                echo "closed database left compute running" >&2
-                exit 1
-              fi
+              deadline=$(( $(date +%s) + 180 ))
+              while true; do
+                awake=$(kubectl -n $NAMESPACE get database/peat-real \
+                  -o jsonpath='{.status.awake}' 2>/dev/null || true)
+                if [ "$awake" = false ] &&
+                   ! kubectl -n peat-compute get pod -l compute=peat-real \
+                     --no-headers 2>/dev/null | grep -q .; then
+                  break
+                fi
+                if [ "$(date +%s)" -ge "$deadline" ]; then
+                  echo "closed database did not finish sleeping" >&2
+                  exit 1
+                fi
+                sleep 5
+              done
 
               kubectl -n $NAMESPACE patch instance peat-real \
                 --type=merge \
