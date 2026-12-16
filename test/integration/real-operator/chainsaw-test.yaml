@@ -208,6 +208,88 @@ spec:
               test "$(kubectl -n $NAMESPACE get secret peat-real-conn \
                 -o jsonpath='{.data.memory\.limit}' | base64 -d)" = 768Mi
 
+    - name: read-replica
+      try:
+        - apply:
+            file: 40-replica.yaml
+        - script:
+            content: |
+              set -eu
+              kubectl -n $NAMESPACE wait database/peat-replica \
+                --for=jsonpath='{.spec.replicaOf}'=peat-real \
+                --timeout=1m
+              kubectl -n $NAMESPACE wait database/peat-replica \
+                --for=jsonpath='{.status.phase}'=Ready \
+                --timeout=10m
+              kubectl -n $NAMESPACE wait instance/peat-replica \
+                --for=jsonpath='{.status.phase}'=Provisioned \
+                --timeout=3m
+              test "$(kubectl -n $NAMESPACE get secret peat-replica-conn \
+                -o jsonpath='{.data.mode}' | base64 -d)" = replica
+              test "$(kubectl -n $NAMESPACE get secret peat-replica-conn \
+                -o jsonpath='{.data.readOnly}' | base64 -d)" = true
+              test "$(kubectl -n $NAMESPACE get secret peat-replica-conn \
+                -o jsonpath='{.data.replicaOf}' | base64 -d)" = peat-real
+
+              count=$(kubectl -n $NAMESPACE exec pod/peat-client -- \
+                env PGHOST=peat-replica.peat-db.svc psql \
+                -v ON_ERROR_STOP=1 -Atc 'select count(*) from roadmap_health')
+              test "$count" = 1000
+              if kubectl -n $NAMESPACE exec pod/peat-client -- \
+                env PGHOST=peat-replica.peat-db.svc psql \
+                -v ON_ERROR_STOP=1 -Atc 'insert into roadmap_health values (2000)' >/dev/null 2>&1; then
+                echo "replica accepted a write" >&2
+                exit 1
+              fi
+
+              kubectl -n $NAMESPACE exec pod/peat-client -- psql \
+                -v ON_ERROR_STOP=1 -Atc 'insert into roadmap_health values (1001)'
+              deadline=$(( $(date +%s) + 60 ))
+              while true; do
+                replica_count=$(kubectl -n $NAMESPACE exec pod/peat-client -- \
+                  env PGHOST=peat-replica.peat-db.svc psql \
+                  -Atc 'select count(*) from roadmap_health' 2>/dev/null || true)
+                [ "$replica_count" = 1001 ] && break
+                if [ "$(date +%s)" -ge "$deadline" ]; then
+                  echo "replica did not receive primary write" >&2
+                  exit 1
+                fi
+                sleep 2
+              done
+
+              kubectl -n $NAMESPACE patch instance peat-replica \
+                --type=merge \
+                -p '{"spec":{"parameters":{"replicaOf":"peat-real","idleAfter":"1m","stop":"replica-stop-1"}}}'
+              kubectl -n $NAMESPACE wait database/peat-replica \
+                --for=jsonpath='{.status.answered.stop}'=replica-stop-1 \
+                --timeout=3m
+              kubectl -n $NAMESPACE wait database/peat-replica \
+                --for=jsonpath='{.status.awake}'=false \
+                --timeout=1m
+              test "$(kubectl -n $NAMESPACE get database peat-real \
+                -o jsonpath='{.status.awake}')" = true
+
+              replica_count=$(kubectl -n $NAMESPACE exec pod/peat-client -- \
+                env PGHOST=peat-replica.peat-db.svc psql \
+                -v ON_ERROR_STOP=1 -Atc 'select count(*) from roadmap_health')
+              test "$replica_count" = 1001
+
+    - name: reject-branch-from-replica
+      try:
+        - apply:
+            file: 50-invalid-branch.yaml
+        - script:
+            content: |
+              set -eu
+              kubectl -n $NAMESPACE wait database/peat-replica-branch \
+                --for=jsonpath='{.status.phase}'=Failed \
+                --timeout=3m
+              message=$(kubectl -n $NAMESPACE get database/peat-replica-branch \
+                -o jsonpath='{.status.message}')
+              echo "$message" | grep -q 'replica'
+              kubectl -n $NAMESPACE delete instance/peat-replica-branch \
+                --wait=true --timeout=3m
+
     - name: idle-and-wake-compute
       try:
         - script:
@@ -399,6 +481,9 @@ spec:
         - script:
             content: |
               set -eu
+              kubectl -n $NAMESPACE delete instance/peat-replica \
+                --wait=true \
+                --timeout=5m
               kubectl -n $NAMESPACE delete instance/peat-real \
                 --wait=true \
                 --timeout=5m

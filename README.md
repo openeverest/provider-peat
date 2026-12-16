@@ -21,6 +21,7 @@ configuration.
 - The `single` topology.
 - Per-Instance compute memory requests/limits and idle timeout.
 - Explicit one-shot stop requests and durable close/open state.
+- Read replicas through `spec.parameters.replicaOf`.
 - PEAT lifecycle status (`Creating`, `Ready`, `Closed`, `Moving`, `Failed`),
   including sleeping compute, applied PostgreSQL version, memory and resize
   state.
@@ -29,10 +30,10 @@ configuration.
   ConfigMap.
 - Owner-reference cleanup when an `Instance` is deleted.
 
-It does not expose replicas, CPU sizing, storage sizing, backups, restore,
+It does not expose CPU sizing, storage sizing, backups, restore,
 monitoring, or PEAT move controls. Branching is available through the
 provider's instance-wide `parent` and optional `at` parameters for integration
-with the OpenEverest branching plugin.
+with the OpenEverest branching plugin. Replication uses `replicaOf`.
 
 The supported, ignored-for-compatibility, and provider-managed fields are
 defined in the [provider contract](PROVIDER_CONTRACT.md). Keep that contract in

@@ -56,6 +56,15 @@ func TestValidate(t *testing.T) {
 			fixture: "testdata/validate/empty-stop-token.yaml",
 			want:    []string{"spec.parameters.stop"},
 		},
+		{fixture: "testdata/validate/replica.yaml"},
+		{
+			fixture: "testdata/validate/replica-self.yaml",
+			want:    []string{"spec.parameters.replicaOf"},
+		},
+		{
+			fixture: "testdata/validate/replica-with-parent.yaml",
+			want:    []string{"spec.parameters.replicaOf"},
+		},
 	}
 
 	for _, tt := range tests {
@@ -71,6 +80,21 @@ func TestValidate(t *testing.T) {
 			assert.ElementsMatch(t, tt.wantWarnings, warningPaths(res.Warnings), "warnings: %v", res.Warnings)
 		})
 	}
+}
+
+func TestValidateRejectsCreationSourceTransition(t *testing.T) {
+	t.Parallel()
+
+	old := validationtest.Load(t, "testdata/validate/replica.yaml")
+	current := old.DeepCopy()
+	current.Spec.Parameters = nil
+
+	result := New().Validate(controller.ValidationInput{
+		Instance: current,
+		Old:      old,
+	})
+	require.Len(t, result.Errors, 1)
+	assert.Equal(t, "spec.parameters.replicaOf", result.Errors[0].Field)
 }
 
 func warningPaths(warnings []string) []string {
