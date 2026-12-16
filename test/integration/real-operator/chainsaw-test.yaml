@@ -22,6 +22,7 @@ spec:
       try:
         - script:
             content: |
+              set -eu
               for node in $(kubectl get nodes -o name); do
                 kubectl label "$node" peat.zabaca.com/machine=true --overwrite
               done
@@ -34,6 +35,7 @@ spec:
             file: 00-minio.yaml
         - script:
             content: |
+              set -eu
               kubectl -n minio wait pvc/minio-data --for=jsonpath='{.status.phase}'=Bound --timeout=3m
               kubectl -n minio rollout status deployment/minio --timeout=3m
 
@@ -43,6 +45,7 @@ spec:
             file: 10-platform.yaml
         - script:
             content: |
+              set -eu
               kubectl -n peat wait platform/peat \
                 --for=jsonpath='{.status.phase}'=Ready \
                 --timeout=10m
@@ -55,6 +58,7 @@ spec:
             file: 20-instance.yaml
         - script:
             content: |
+              set -eu
               kubectl -n $NAMESPACE wait database/peat-real \
                 --for=jsonpath='{.status.phase}'=Ready \
                 --timeout=10m
@@ -77,6 +81,7 @@ spec:
       try:
         - script:
             content: |
+              set -eu
               login_secret=$(kubectl -n $NAMESPACE get database peat-real \
                 -o jsonpath='{.status.loginSecret}')
               ca_configmap=$(kubectl -n $NAMESPACE get database peat-real \
@@ -133,6 +138,7 @@ spec:
             file: 30-client.yaml
         - script:
             content: |
+              set -eu
               kubectl -n $NAMESPACE wait pod/peat-client \
                 --for=condition=Ready \
                 --timeout=2m
@@ -154,6 +160,7 @@ spec:
       try:
         - script:
             content: |
+              set -eu
               old_uid=$(kubectl -n $NAMESPACE get pod/peat-client \
                 -o jsonpath='{.metadata.annotations.test\.openeverest\.io/compute-uid}')
               kubectl -n $NAMESPACE patch database/peat-real \
@@ -174,9 +181,15 @@ spec:
                 fi
                 sleep 5
               done
-              kubectl -n $NAMESPACE wait instance/peat-real \
-                --for=jsonpath='{.status.components[0].desiredReplicas}'=0 \
-                --timeout=1m
+              deadline=$(( $(date +%s) + 60 ))
+              while [ "$(kubectl -n $NAMESPACE get instance peat-real \
+                -o jsonpath='{range .status.components[?(@.name=="engine")]}{.desiredReplicas}{end}')" != 0 ]; do
+                if [ "$(date +%s)" -ge "$deadline" ]; then
+                  echo "sleep desired replicas was not published" >&2
+                  exit 1
+                fi
+                sleep 2
+              done
               deadline=$(( $(date +%s) + 60 ))
               while [ "$(kubectl -n $NAMESPACE get secret peat-real-conn \
                 -o jsonpath='{.data.awake}' 2>/dev/null | base64 -d)" != false ]; do
@@ -205,9 +218,15 @@ spec:
                 fi
                 sleep 5
               done
-              kubectl -n $NAMESPACE wait instance/peat-real \
-                --for=jsonpath='{.status.components[0].desiredReplicas}'=1 \
-                --timeout=1m
+              deadline=$(( $(date +%s) + 60 ))
+              while [ "$(kubectl -n $NAMESPACE get instance peat-real \
+                -o jsonpath='{range .status.components[?(@.name=="engine")]}{.desiredReplicas}{end}')" != 1 ]; do
+                if [ "$(date +%s)" -ge "$deadline" ]; then
+                  echo "wake desired replicas was not published" >&2
+                  exit 1
+                fi
+                sleep 2
+              done
               deadline=$(( $(date +%s) + 60 ))
               while [ "$(kubectl -n $NAMESPACE get secret peat-real-conn \
                 -o jsonpath='{.data.awake}' 2>/dev/null | base64 -d)" != true ]; do
@@ -224,6 +243,7 @@ spec:
       try:
         - script:
             content: |
+              set -eu
               kubectl -n $NAMESPACE delete instance/peat-real \
                 --wait=true \
                 --timeout=5m
