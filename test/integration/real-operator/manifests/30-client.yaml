@@ -1,0 +1,48 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: peat-client
+spec:
+  restartPolicy: Never
+  containers:
+    - name: postgres
+      image: docker.io/library/postgres:18-alpine
+      command: [sh, -c, "sleep infinity"]
+      env:
+        - name: PGHOST
+          valueFrom:
+            secretKeyRef:
+              name: peat-real-conn
+              key: host
+        - name: PGPORT
+          valueFrom:
+            secretKeyRef:
+              name: peat-real-conn
+              key: port
+        - name: PGUSER
+          valueFrom:
+            secretKeyRef:
+              name: peat-real-conn
+              key: username
+        - name: PGPASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: peat-real-conn
+              key: password
+        - name: PGDATABASE
+          valueFrom:
+            secretKeyRef:
+              name: peat-real-conn
+              key: database
+        - name: PGSSLMODE
+          value: verify-full
+        - name: PGSSLROOTCERT
+          value: /etc/peat/ca.crt
+      volumeMounts:
+        - name: connection
+          mountPath: /etc/peat
+          readOnly: true
+  volumes:
+    - name: connection
+      secret:
+        secretName: peat-real-conn

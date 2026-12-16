@@ -1,15 +1,11 @@
 # Integration tests
 
 Integration tests exercise the provider against a real Kubernetes cluster
-using [chainsaw](https://kyverno.github.io/chainsaw/). They apply OpenEverest
-`Instance` CRs, assert on the operator-native resources the provider produces,
-and verify status propagation back to the `Instance`.
-
-This directory is a **skeleton**: the `core/` suite ships with a single step
-that verifies the provider deployment is running, plus commented-out sample
-steps showing how to test the full Instance lifecycle. Flesh it out as you
-implement your provider. For a complete, real-world example see the
-[provider-percona-server-mongodb test suites](https://github.com/openeverest/provider-percona-server-mongodb/tree/main/test/integration).
+using [chainsaw](https://kyverno.github.io/chainsaw/). The fast `core/` suite
+checks the provider's translation and status logic with a synthetic operator.
+The `real-operator/` suite starts the released PEAT operator, creates a
+multi-node Platform backed by PVC-based S3 storage, and verifies real
+OpenEverest create/read/write/sleep/wake/delete behavior.
 
 ## Layout
 
@@ -22,6 +18,9 @@ test/
       chainsaw-test.yaml       # Test definition: ordered steps
       00-assert.yaml           # Step files, prefixed by execution order
       ...
+    real-operator/             # Real PEAT operator and Platform lifecycle
+      chainsaw-test.yaml
+      manifests/
 ```
 
 Each suite is a directory containing one `chainsaw-test.yaml` plus the
@@ -34,14 +33,13 @@ directories (e.g. `backup/`, `monitoring/`) and wire each one to its own
 - **Numbered step files** — the `NN-` prefix mirrors the step order in
   `chainsaw-test.yaml`: `10-create-instance.yaml` applies a manifest,
   `10-assert.yaml` asserts the expected outcome of that step.
-- **Simulate the operator** — deploy the provider with your DB operator
-  scaled to 0 (see `deploy-provider-ci` in the Makefile). Tests then patch the
-  operator-native CR status (`kubectl patch --subresource status`) to simulate
-  readiness. This keeps suites fast and deterministic: you are testing the
-  *provider's* translation and status logic, not the operator itself.
+- **Simulate only in `core/`** — the core suite scales the operator to zero and
+  patches operator-native status to keep focused provider-contract failures
+  fast. The real-operator suite scales PEAT to one replica and never patches
+  status.
 - **Assert both directions** — after applying an `Instance`, assert the
   operator-native CR spec the provider must produce; after patching the
-  operator CR status, assert the `Instance` reaches `phase: Running`.
+  operator CR status, assert the `Instance` reaches `phase: Provisioned`.
 - **Collect diagnostics on failure** — use the `catch` block in
   `chainsaw-test.yaml` to dump relevant resources and provider logs.
 
@@ -61,6 +59,7 @@ Then:
 ```bash
 make test-integration        # all suites
 make test-integration-core   # just the core suite
+make test-integration-real-operator # real PEAT operator and Platform
 ```
 
 ## Running in CI
@@ -68,5 +67,7 @@ make test-integration-core   # just the core suite
 `.github/workflows/ci.yaml` runs each suite as a separate job through the
 reusable `.github/workflows/integration-test.yaml` workflow, which provisions
 a k3d cluster, builds and deploys the provider and the OpenEverest controller,
-and invokes the corresponding Make target. To add a suite to CI, add a job to
-`ci.yaml` that passes the suite's `make_target`.
+and invokes the corresponding Make target. The real-operator suite uses the
+same four-node k3d topology as core, starts PEAT, and owns all of its test
+objects. To add a suite to CI, add a job to `ci.yaml` that passes the suite's
+`make_target`.

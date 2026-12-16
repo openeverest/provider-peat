@@ -1,0 +1,48 @@
+apiVersion: peat.zabaca.com/v1alpha1
+kind: Platform
+metadata:
+  name: peat
+spec:
+  release: release-2026-12-11.1
+  spread: machines
+  objectStore:
+    endpoint: http://minio.minio.svc:9000
+    bucket: peat
+    credentialsSecret: peat-store
+  pageservers:
+    count: 2
+    memory:
+      request: 512Mi
+      limit: 1Gi
+    storage:
+      hostPath:
+        path: /var/lib/peat/pageserver
+        create: true
+  safekeepers:
+    count: 3
+    memory:
+      request: 64Mi
+      limit: 256Mi
+    storage:
+      hostPath:
+        path: /var/lib/peat/safekeeper
+        create: true
+  gateways:
+    count: 1
+    memory:
+      request: 32Mi
+      limit: 128Mi
+  computes:
+    idleAfter: 1m
+    memory:
+      request: 256Mi
+      limit: 512Mi
+    scratch: 1Gi
+    cache: "0"
+  databases:
+    deleteHold: 30s
+  control:
+    replicas: 1
+    memory:
+      request: 64Mi
+      limit: 256Mi

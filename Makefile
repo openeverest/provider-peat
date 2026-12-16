@@ -144,12 +144,15 @@ helm-template: helm-deps ## Render Helm chart templates locally (dry-run).
 # Each suite is a directory under test/integration/ — see test/integration/README.md.
 
 .PHONY: test-integration
-test-integration: ## Run all integration tests against the current cluster.
-	. ./test/vars.sh && chainsaw test --config ./test/integration/.chainsaw.yaml ./test/integration
+test-integration: test-integration-core test-integration-real-operator ## Run all integration tests against the current cluster.
 
 .PHONY: test-integration-core
 test-integration-core: ## Run core integration tests.
 	. ./test/vars.sh && chainsaw test --config ./test/integration/.chainsaw.yaml ./test/integration/core
+
+.PHONY: test-integration-real-operator
+test-integration-real-operator: ## Run lifecycle tests against a real PEAT operator and Platform.
+	. ./test/vars.sh && chainsaw test --config ./test/integration/.chainsaw.yaml ./test/integration/real-operator
 
 .PHONY: load-image
 load-image: ## Import the provider image (IMG) into the k3d cluster.
