@@ -15,6 +15,9 @@ package provider
 // +kubebuilder:rbac:groups=events.k8s.io,resources=events,verbs=create;patch
 // The runtime writes the connection details returned by Status() into a Secret.
 // +kubebuilder:rbac:groups="",resources=secrets,verbs=get;list;watch;create;update;patch;delete
+// The runtime reads component Pods to publish reported desired replica counts
+// and to derive component readiness.
+// +kubebuilder:rbac:groups="",resources=pods,verbs=get;list;watch
 // A new build stays unready until the installed OpenEverest supports it: the
 // runtime reads the versions OpenEverest supports on the Provider CRD, then
 // records the version it was built for on its Provider's status. Keep

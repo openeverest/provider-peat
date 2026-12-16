@@ -71,9 +71,9 @@ spec:
               kubectl -n $NAMESPACE get secret peat-real-conn
               desired=$(kubectl -n $NAMESPACE get instance peat-real \
                 -o jsonpath='{range .status.components[?(@.name=="engine")]}{.desiredReplicas}{end}')
-              test "$desired" = 1
+              test "$desired" = 0
               test "$(kubectl -n $NAMESPACE get secret peat-real-conn \
-                -o jsonpath='{.data.awake}' | base64 -d)" = true
+                -o jsonpath='{.data.awake}' | base64 -d)" = false
               test "$(kubectl -n $NAMESPACE get secret peat-real-conn \
                 -o jsonpath='{.data.pgVersion}' | base64 -d)" = 19
 
@@ -148,6 +148,18 @@ spec:
               count=$(kubectl -n $NAMESPACE exec pod/peat-client -- psql \
                 -v ON_ERROR_STOP=1 -Atc 'select count(*) from roadmap_health')
               test "$count" = 1000
+              desired=$(kubectl -n $NAMESPACE get instance peat-real \
+                -o jsonpath='{range .status.components[?(@.name=="engine")]}{.desiredReplicas}{end}')
+              deadline=$(( $(date +%s) + 60 ))
+              while [ "$desired" != 1 ]; do
+                if [ "$(date +%s)" -ge "$deadline" ]; then
+                  echo "awake desired replicas was not published" >&2
+                  exit 1
+                fi
+                sleep 2
+                desired=$(kubectl -n $NAMESPACE get instance peat-real \
+                  -o jsonpath='{range .status.components[?(@.name=="engine")]}{.desiredReplicas}{end}')
+              done
               compute_uid=$(kubectl -n peat-compute get pod \
                 -l compute=peat-real \
                 -o jsonpath='{.items[0].metadata.uid}')
