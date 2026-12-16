@@ -363,11 +363,6 @@ spec:
               kubectl -n $NAMESPACE wait database/peat-real \
                 --for=jsonpath='{.status.phase}'=Closed \
                 --timeout=3m
-              if kubectl -n $NAMESPACE exec pod/peat-client -- \
-                env PGCONNECT_TIMEOUT=5 psql -Atc 'select 1' >/dev/null 2>&1; then
-                echo "closed database accepted a connection" >&2
-                exit 1
-              fi
               deadline=$(( $(date +%s) + 180 ))
               while true; do
                 awake=$(kubectl -n $NAMESPACE get database/peat-real \
@@ -383,6 +378,11 @@ spec:
                 fi
                 sleep 5
               done
+              if kubectl -n $NAMESPACE exec pod/peat-client -- \
+                env PGCONNECT_TIMEOUT=5 psql -Atc 'select 1' >/dev/null 2>&1; then
+                echo "closed database accepted a connection" >&2
+                exit 1
+              fi
 
               kubectl -n $NAMESPACE patch instance peat-real \
                 --type=merge \
