@@ -38,7 +38,7 @@ At the key moment:
 ## Why the S3 bridge exists
 
 SeaweedFS exposes an HTTPS endpoint with a provider-generated CA. PEAT
-`release-2026-11-29.3` has no Platform field for a custom S3 CA. The demo uses
+`release-2026-12-11.1` has no Platform field for a custom S3 CA. The demo uses
 an in-namespace Nginx bridge that:
 
 1. accepts plain HTTP only on a ClusterIP Service;
@@ -58,7 +58,7 @@ PEAT instead of copying this bridge.
 
 Use an empty cluster. The `setup` phase installs OpenEverest
 `2.0.0-alpha.1`, provider-seaweedfs `0.3.1`, provider-peat `0.1.1`,
-plugin-branching `0.2.2`, and PEAT `release-2026-11-29.3`.
+plugin-branching `0.2.2`, and PEAT `release-2026-12-11.1`.
 
 ## Run
 

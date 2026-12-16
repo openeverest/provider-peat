@@ -3,7 +3,7 @@ kind: Platform
 metadata:
   name: peat
 spec:
-  release: release-2026-11-29.3
+  release: release-2026-12-11.1
   spread: none
   control:
     replicas: 1

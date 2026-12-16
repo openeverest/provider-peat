@@ -8,7 +8,7 @@ CONTAINER_TOOL ?= docker
 
 # OpenEverest branch to use for OpenEverest CRD installation.
 OPENEVEREST_BRANCH ?= main
-PEAT_RELEASE ?= release-2026-11-29.3
+PEAT_RELEASE ?= release-2026-12-11.1
 
 # Image URL to use for building/pushing image targets
 IMG ?= ghcr.io/openeverest/provider-peat-dev:latest

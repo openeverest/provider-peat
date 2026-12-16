@@ -64,7 +64,7 @@ setup() {
 	$KUBECTL -n demo-storage logs job/seaweedfs-bucket-setup
 
 	$KUBECTL apply --server-side \
-		-f https://github.com/Zabaca/peat/releases/download/release-2026-11-29.3/peat.yaml
+		-f https://github.com/Zabaca/peat/releases/download/release-2026-12-11.1/peat.yaml
 
 	local node=${DEMO_NODE:-$($KUBECTL get nodes -o jsonpath='{.items[0].metadata.name}')}
 	$KUBECTL label node "$node" peat.zabaca.com/machine=true --overwrite

@@ -13,7 +13,7 @@ configuration.
 
 | Provider | OpenEverest | PEAT release | Kubernetes |
 |---|---|---|---|
-| `0.1.x` | `2.0.0-alpha.1` | `release-2026-11-29.3` | `1.30+` |
+| `0.1.x` | `2.0.0-alpha.1` | `release-2026-12-11.1` | `1.30+` |
 
 ## What the MVP supports
 
@@ -31,7 +31,7 @@ with the OpenEverest branching plugin.
 ## Prerequisites
 
 1. OpenEverest v2 CRDs and controller.
-2. PEAT `release-2026-11-29.3` and its CRDs.
+2. PEAT `release-2026-12-11.1` and its CRDs.
 3. A ready PEAT `Platform`.
 
 For a disposable evaluation only, PEAT's repository supplies
