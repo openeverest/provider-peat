@@ -40,6 +40,8 @@ The chart installs the provider only. It does not install PEAT, create a
 | `spec.parameters.parent` | Optional same-namespace OpenEverest/PEAT Database name from which to create a branch or point-in-time copy. The value is immutable in PEAT after creation. |
 | `spec.parameters.at` | Optional PEAT timestamp or log position. Requires `parent`. The syntax is delegated to the pinned PEAT release. |
 | `spec.parameters.idleAfter` | Optional per-Database idle duration overriding the PEAT Platform default. Uses PEAT's `s`, `m`, `h`, or `d` duration format. |
+| `spec.parameters.closed` | Optional durable state. `true` closes the PEAT Database and refuses new connections; `false` or omission reopens it. |
+| `spec.parameters.stop` | Optional one-shot request token. A changed token asks PEAT to stop the compute; keeping the token does not stop a later wake. |
 
 The provider writes this PEAT shape:
 
@@ -54,6 +56,9 @@ spec:
   parent: <optional parent>
   at: <optional timestamp or log position>
   idleAfter: <optional duration>
+  closed: true # only when requested
+  requests:
+    stop: <optional request token>
   memory:
     request: <optional quantity>
     limit: <optional quantity>
@@ -137,6 +142,7 @@ PEAT status maps as follows:
 | `Creating` | Progressing |
 | `Ready` with login Secret | Ready/Provisioned with a generated connection Secret; `desiredReplicas` is zero while PEAT reports the compute asleep |
 | `Ready` without login Secret or named CA | Progressing |
+| requested stop not yet acknowledged | Progressing; the connection facts retain the requested token until PEAT acknowledges it |
 | `Closed` | Progressing, unavailable, with problem `DatabaseClosed` |
 | `Moving` | Progressing |
 | `Deleting` | Progressing |
@@ -156,7 +162,8 @@ The connection Secret contains the PEAT login values:
 - `uri`;
 - additional `database`, `serviceHost`, and, when published, `ca.crt`.
 - additional status facts when PEAT publishes them: `awake`, `pgVersion`,
-  `memory.request`, `memory.limit`, and `resize`.
+  `memory.request`, `memory.limit`, `resize`, `stop.requested`, and
+  `stop.answered`.
 
 Only consume connection values from the OpenEverest connection Secret. Do not
 read the provider's copied PEAT login Secret as a stable public interface.
@@ -189,7 +196,6 @@ the combined OpenEverest, PEAT, and Kubernetes matrix.
 - S3 bucket and credential management;
 - node labels, PEAT storage class selection, and disk encryption;
 - replicas, CPU resources, storage sizing, service exposure, or custom images;
-- sleep/close/open requests;
 - backup schedules, Backup/Restore CRs, and recovery-window reporting;
 - in-place restore;
 - OpenEverest monitoring integrations;

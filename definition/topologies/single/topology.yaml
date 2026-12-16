@@ -26,6 +26,20 @@ ui:
             label: Idle timeout
             placeholder: Use the PEAT Platform default
             helperText: A duration such as 30m, 1h or 1d. Leave empty to use the Platform setting.
+        closed:
+          uiType: toggle
+          path: spec.parameters.closed
+          fieldParams:
+            label: Closed
+            defaultValue: false
+            helperText: Keep the database asleep and refuse new connections.
+        stop:
+          uiType: text
+          path: spec.parameters.stop
+          fieldParams:
+            label: Stop request token
+            placeholder: Optional unique token
+            helperText: Change this value to ask PEAT to stop again. The next client connection wakes it.
         memory:
           uiType: group
           groupType: line

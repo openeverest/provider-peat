@@ -7,7 +7,9 @@ package definition
 //
 // Parent names an OpenEverest Instance in the same namespace. At is an
 // optional PEAT timestamp or log position at which to branch. IdleAfter
-// overrides the Platform's compute idle timeout for this Database.
+// overrides the Platform's compute idle timeout for this Database. Closed
+// keeps the database asleep and unavailable. Stop is a one-shot request token;
+// a new value asks PEAT to stop again.
 type Parameters struct {
 	// +kubebuilder:validation:MinLength=1
 	// +kubebuilder:validation:MaxLength=253
@@ -21,4 +23,12 @@ type Parameters struct {
 	// +kubebuilder:validation:Pattern=`^[0-9]+(s|m|h|d)$`
 	// +optional
 	IdleAfter string `json:"idleAfter,omitempty"`
+
+	// +optional
+	Closed bool `json:"closed,omitempty"`
+
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	// +optional
+	Stop string `json:"stop,omitempty"`
 }
