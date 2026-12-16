@@ -39,7 +39,7 @@ func (p *Provider) Validate(in controller.ValidationInput) controller.Validation
 			"required when at is set",
 		))
 	}
-	if parameters.Parent == in.Instance.Name {
+	if parameters.Parent != "" && parameters.Parent == in.Instance.Name {
 		errs = append(errs, field.Invalid(
 			field.NewPath("spec", "parameters", "parent"),
 			parameters.Parent,
