@@ -5,6 +5,9 @@ This directory contains a [Tilt](https://tilt.dev/) setup for developing
 then builds and deploys this provider, with live-reload on every code change.
 
 You do **not** need a local checkout of the OpenEverest core.
+Read [the provider contract](../PROVIDER_CONTRACT.md) before exposing a new
+Instance field: compatibility-only fields may remain accepted and ignored
+while a future release adds reconciliation and status support.
 
 ## Prerequisites
 

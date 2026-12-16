@@ -3,7 +3,10 @@ package provider
 import (
 	"k8s.io/apimachinery/pkg/util/validation/field"
 
+	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+
+	"github.com/openeverest/provider-peat/internal/common"
 )
 
 // Validate checks the rules about the Instance alone and returns every error
@@ -36,7 +39,7 @@ func (p *Provider) Validate(in controller.ValidationInput) controller.Validation
 			"required when at is set",
 		))
 	}
-	if parameters.Parent == in.Instance.Name {
+	if parameters.Parent != "" && parameters.Parent == in.Instance.Name {
 		errs = append(errs, field.Invalid(
 			field.NewPath("spec", "parameters", "parent"),
 			parameters.Parent,
@@ -44,5 +47,55 @@ func (p *Provider) Validate(in controller.ValidationInput) controller.Validation
 		))
 	}
 
-	return controller.ValidationResult{Errors: errs}
+	return controller.ValidationResult{
+		Errors:   errs,
+		Warnings: ignoredFieldWarnings(in.Instance),
+	}
+}
+
+func ignoredFieldWarnings(instance *corev1alpha1.Instance) []string {
+	warnings := make([]string, 0)
+	warn := func(path *field.Path) {
+		warnings = append(warnings, path.String()+
+			": accepted for backward compatibility but unsupported by provider-peat; the value is ignored")
+	}
+
+	if instance.Spec.Backup != nil {
+		warn(field.NewPath("spec", "backup"))
+	}
+	if instance.Spec.DataSource != nil {
+		warn(field.NewPath("spec", "dataSource"))
+	}
+	if instance.Spec.UserSecretRef != nil {
+		warn(field.NewPath("spec", "userSecretRef"))
+	}
+	if instance.Spec.Monitoring != nil {
+		warn(field.NewPath("spec", "monitoring"))
+	}
+
+	engine, ok := instance.Spec.Components[common.ComponentEngine]
+	if !ok {
+		return warnings
+	}
+	enginePath := field.NewPath("spec", "components").Key(common.ComponentEngine)
+	if engine.Image != "" {
+		warn(enginePath.Child("image"))
+	}
+	if engine.Storage != nil {
+		warn(enginePath.Child("storage"))
+	}
+	if engine.Resources != nil {
+		warn(enginePath.Child("resources"))
+	}
+	if engine.Replicas != nil {
+		warn(enginePath.Child("replicas"))
+	}
+	if engine.SchedulingPolicy != nil {
+		warn(enginePath.Child("schedulingPolicy"))
+	}
+	if engine.Service != nil {
+		warn(enginePath.Child("service"))
+	}
+
+	return warnings
 }

@@ -1,0 +1,187 @@
+# provider-peat contract
+
+This document is the v1 boundary between OpenEverest, `provider-peat`, and a
+PEAT Platform. It describes what the provider currently owns. A PEAT feature
+is not part of the OpenEverest contract until this provider reconciles it,
+validates it, and reports its outcome in status.
+
+## Scope and ownership
+
+`provider-peat` owns one namespaced PEAT `Database` for each OpenEverest
+`Instance`.
+
+| Resource or concern | Owner |
+|---|---|
+| OpenEverest `Instance`, validation, status, and connection Secret | OpenEverest and `provider-peat` |
+| PEAT `Database` with the same name and namespace | `provider-peat` |
+| PEAT `Platform` and ordered platform upgrades | PEAT operator / cluster administrator |
+| Pageserver/safekeeper placement and node-local storage | PEAT operator / cluster administrator |
+| S3-compatible object storage, credentials, buckets, and encryption policy | Cluster administrator |
+| Gateway DNS, external access, certificates, and network policy | PEAT operator / cluster administrator |
+| Monitoring collection and alert destination | OpenEverest monitoring integration or cluster administrator |
+| Kubernetes node health and underlying disk monitoring | Cluster administrator |
+
+The chart installs the provider only. It does not install PEAT, create a
+`Platform`, configure S3, label PEAT nodes, or provision a monitoring backend.
+
+## Accepted Instance contract
+
+### Fields the provider reconciles
+
+| Instance field | Contract |
+|---|---|
+| `spec.providerRef.name` | Must name `peat`; core makes the provider reference immutable. |
+| `spec.version` | Version bundle. Supported values are `18` and `19`; `19` is the default. |
+| `spec.topology.type` | Only `single`. |
+| `spec.components.engine.type` | Must be `postgresql`. |
+| `spec.components.engine.version` | Must be `18` or `19`; it resolves to the PEAT PostgreSQL image catalog. |
+| `spec.parameters.parent` | Optional same-namespace OpenEverest/PEAT Database name from which to create a branch or point-in-time copy. The value is immutable in PEAT after creation. |
+| `spec.parameters.at` | Optional PEAT timestamp or log position. Requires `parent`. The syntax is delegated to the pinned PEAT release. |
+
+The provider writes this PEAT shape:
+
+```yaml
+apiVersion: peat.zabaca.com/v1alpha1
+kind: Database
+metadata:
+  name: <Instance metadata.name>
+  namespace: <Instance metadata.namespace>
+spec:
+  pgVersion: <18 or 19>
+  parent: <optional parent>
+  at: <optional timestamp or log position>
+```
+
+Fields omitted from the OpenEverest Instance are omitted from the PEAT
+`Database`. The provider intentionally does not infer or write other PEAT
+Database fields.
+
+### Fields accepted for backward compatibility but currently ignored
+
+Older provider releases did not declare `supportedFields`, so OpenEverest
+accepted every core `ComponentSpec` field. To avoid rejecting an existing
+Instance, this release continues to accept those fields and returns admission
+warnings when they are present:
+
+- `spec.components.engine.image`;
+- `spec.components.engine.storage`;
+- `spec.components.engine.resources`;
+- `spec.components.engine.replicas`;
+- `spec.components.engine.schedulingPolicy`;
+- `spec.components.engine.service`;
+- `spec.components.engine.parameters`.
+
+These values do not change the PEAT `Database` today. In particular, a custom
+image, CPU/memory request, Service type, or replica count is not applied by
+the provider.
+
+`spec.topology.parameters` and
+`spec.components.engine.parameters` are different: this provider declares no
+schema for either payload, so a non-empty value is rejected during validation.
+
+OpenEverest-wide fields currently accepted but not implemented by this
+provider are warned in the same way:
+
+- `spec.backup`;
+- `spec.dataSource`;
+- `spec.userSecretRef`;
+- `spec.monitoring`.
+
+Compatibility warnings are not a support promise. A field moves from this list
+to the reconciled contract only when implementation, schema validation, status,
+documentation, and end-to-end tests are added.
+
+### Core fields not owned by the provider
+
+The runtime owns `metadata`, finalization, `spec.deletionPolicy`, and the
+general shape of `spec.maintenance`. This provider currently raises no
+maintenance actions, so `maintenance` does not change a PEAT Database.
+
+## Validation and transition rules
+
+Admission and pre-sync validation guarantee:
+
+- `engine` exists;
+- `engine.type` is the provider-defined PostgreSQL type;
+- the selected component and bundle versions are in the provider catalog;
+- `at` has a `parent`;
+- an Instance cannot branch from itself.
+
+The provider currently delegates these rules to PEAT:
+
+- whether `parent` resolves to a valid Database;
+- whether `at` names an available history point;
+- whether a PostgreSQL major-version transition is permitted;
+- whether a moved Database can roll back or retain its previous version;
+- whether a replica, branch, or moved Database can be used as a parent.
+
+Do not assume that OpenEverest admission is a substitute for PEAT status.
+Customers must observe `Instance.status`, PEAT `Database.status`, and the
+connection Secret.
+
+## Status and connection contract
+
+PEAT status maps as follows:
+
+| PEAT state | OpenEverest behavior |
+|---|---|
+| no Database or no phase | Progressing |
+| `Creating` | Progressing |
+| `Ready` with login Secret | Ready/Provisioned with a generated connection Secret |
+| `Ready` without login Secret or named CA | Progressing |
+| `Closed` | Progressing, unavailable, with problem `DatabaseClosed` |
+| `Moving` | Progressing |
+| `Deleting` | Progressing |
+| `Failed` | Failed with terminal problem `PeatDatabaseFailed` |
+| unknown phase | Progressing; PEAT's phase is included in the message |
+
+A PEAT `Ready` Database may be asleep. `Ready` means PEAT can accept and wake
+the database; it does not guarantee a live compute Pod.
+
+The connection Secret contains the PEAT login values:
+
+- `type`: `postgresql`;
+- `host`: `serviceHost`, falling back to `host`;
+- `port`;
+- `username`;
+- `password`;
+- `uri`;
+- additional `database`, `serviceHost`, and, when published, `ca.crt`.
+
+Only consume connection values from the OpenEverest connection Secret. Do not
+read the provider's copied PEAT login Secret as a stable public interface.
+
+## Lifecycle and compatibility policy
+
+The provider never removes an accepted Instance field in the same release in
+which it declares the field unsupported:
+
+1. Keep the field accepted and warn that it is ignored.
+2. Add validation and reconciliation in a later release, or mark it
+   deprecated with a documented replacement and migration window.
+3. Reject a field only after the deprecation window and only when the
+   OpenEverest/Provider CRD cannot preserve existing Instances otherwise.
+
+The provider may tighten a validation rule without migration only when the
+already-accepted value is invalid for every supported PEAT release and no
+existing Instance can legitimately carry it.
+
+Version and topology additions must keep existing version bundles valid. The
+provider release compatibility table in `README.md` is the source of truth for
+the combined OpenEverest, PEAT, and Kubernetes matrix.
+
+## Explicitly out of scope in v1
+
+- PEAT Platform creation or adoption;
+- S3 bucket and credential management;
+- node labels, PEAT storage class selection, and disk encryption;
+- replicas, compute resources, storage sizing, service exposure, or custom
+  images;
+- sleep/close/open requests;
+- backup schedules, Backup/Restore CRs, and recovery-window reporting;
+- in-place restore;
+- OpenEverest monitoring integrations;
+- provider-level PostgreSQL encryption or KMS.
+
+These limitations may become supported only through the versioned provider
+contract above.

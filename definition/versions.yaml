@@ -17,9 +17,9 @@ componentTypes:
     defaultVersion: "19"
     versions:
       - version: "18"
-        image: ghcr.io/zabaca/peat/compute-pg18:release-2026-11-29.3
+        image: ghcr.io/zabaca/peat/compute-pg18:release-2026-12-11.1
       - version: "19"
-        image: ghcr.io/zabaca/peat/compute-pg19:release-2026-11-29.3
+        image: ghcr.io/zabaca/peat/compute-pg19:release-2026-12-11.1
 
 defaultVersion: "19"
 versions:

@@ -13,7 +13,7 @@ configuration.
 
 | Provider | OpenEverest | PEAT release | Kubernetes |
 |---|---|---|---|
-| `0.1.x` | `2.0.0-alpha.1` | `release-2026-11-29.3` | `1.30+` |
+| `0.1.x` | `2.0.0-alpha.1` | `release-2026-12-11.1` | `1.30+` |
 
 ## What the MVP supports
 
@@ -28,10 +28,15 @@ monitoring, or PEAT move/sleep controls. Branching is available through the
 provider's instance-wide `parent` and optional `at` parameters for integration
 with the OpenEverest branching plugin.
 
+The supported, ignored-for-compatibility, and provider-managed fields are
+defined in the [provider contract](PROVIDER_CONTRACT.md). Keep that contract in
+mind before adding fields that PEAT already supports: a field is not supported
+by this provider until it is both reconciled and reflected in status.
+
 ## Prerequisites
 
 1. OpenEverest v2 CRDs and controller.
-2. PEAT `release-2026-11-29.3` and its CRDs.
+2. PEAT `release-2026-12-11.1` and its CRDs.
 3. A ready PEAT `Platform`.
 
 For a disposable evaluation only, PEAT's repository supplies
