@@ -127,7 +127,7 @@ PEAT status maps as follows:
 |---|---|
 | no Database or no phase | Progressing |
 | `Creating` | Progressing |
-| `Ready` with login Secret | Ready/Provisioned with a generated connection Secret |
+| `Ready` with login Secret | Ready/Provisioned with a generated connection Secret; `desiredReplicas` is zero while PEAT reports the compute asleep |
 | `Ready` without login Secret or named CA | Progressing |
 | `Closed` | Progressing, unavailable, with problem `DatabaseClosed` |
 | `Moving` | Progressing |
@@ -147,9 +147,14 @@ The connection Secret contains the PEAT login values:
 - `password`;
 - `uri`;
 - additional `database`, `serviceHost`, and, when published, `ca.crt`.
+- additional status facts when PEAT publishes them: `awake`, `pgVersion`,
+  `memory.request`, `memory.limit`, and `resize`.
 
 Only consume connection values from the OpenEverest connection Secret. Do not
 read the provider's copied PEAT login Secret as a stable public interface.
+The provider watches PEAT's login Secret and CA ConfigMap through their PEAT
+`Database` owner references, so rotation or recreation triggers a fresh
+OpenEverest connection Secret reconcile.
 
 ## Lifecycle and compatibility policy
 

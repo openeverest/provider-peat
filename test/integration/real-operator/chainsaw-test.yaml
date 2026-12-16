@@ -65,6 +65,67 @@ spec:
                 --for=jsonpath='{.status.connectionSecretRef.name}'=peat-real-conn \
                 --timeout=1m
               kubectl -n $NAMESPACE get secret peat-real-conn
+              desired=$(kubectl -n $NAMESPACE get instance peat-real \
+                -o jsonpath='{range .status.components[?(@.name=="engine")]}{.desiredReplicas}{end}')
+              test "$desired" = 1
+              test "$(kubectl -n $NAMESPACE get secret peat-real-conn \
+                -o jsonpath='{.data.awake}' | base64 -d)" = true
+              test "$(kubectl -n $NAMESPACE get secret peat-real-conn \
+                -o jsonpath='{.data.pgVersion}' | base64 -d)" = 19
+
+    - name: watch-connection-objects
+      try:
+        - script:
+            content: |
+              login_secret=$(kubectl -n $NAMESPACE get database peat-real \
+                -o jsonpath='{.status.loginSecret}')
+              ca_configmap=$(kubectl -n $NAMESPACE get database peat-real \
+                -o jsonpath='{.status.caConfigMap}')
+              original_ca=$(kubectl -n $NAMESPACE get configmap "$ca_configmap" \
+                -o jsonpath='{.data.ca\.crt}')
+
+              kubectl -n peat-system scale deployment peat-operator --replicas=0
+              kubectl -n peat-system wait deployment peat-operator \
+                --for=jsonpath='{.spec.replicas}'=0 \
+                --timeout=1m
+
+              kubectl -n $NAMESPACE patch secret "$login_secret" \
+                --type=merge \
+                -p '{"stringData":{"username":"watch-test"}}'
+              deadline=$(( $(date +%s) + 60 ))
+              while [ "$(kubectl -n $NAMESPACE get secret peat-real-conn \
+                -o jsonpath='{.data.username}' 2>/dev/null | base64 -d)" != watch-test ]; do
+                if [ "$(date +%s)" -ge "$deadline" ]; then
+                  echo "login Secret rotation was not reconciled" >&2
+                  exit 1
+                fi
+                sleep 2
+              done
+
+              patched_ca=$(printf '%s\n# peat-013-watch-test' "$original_ca")
+              patch=$(jq -cn --arg ca "$patched_ca" '{data: {"ca.crt": $ca}}')
+              kubectl -n $NAMESPACE patch configmap "$ca_configmap" \
+                --type=merge \
+                -p "$patch"
+              deadline=$(( $(date +%s) + 60 ))
+              while [ "$(kubectl -n $NAMESPACE get secret peat-real-conn \
+                -o jsonpath='{.data.ca\.crt}' 2>/dev/null | base64 -d)" != "$patched_ca" ]; do
+                if [ "$(date +%s)" -ge "$deadline" ]; then
+                  echo "CA ConfigMap rotation was not reconciled" >&2
+                  exit 1
+                fi
+                sleep 2
+              done
+
+              kubectl -n $NAMESPACE patch secret "$login_secret" \
+                --type=merge \
+                -p '{"stringData":{"username":"app"}}'
+              patch=$(jq -cn --arg ca "$original_ca" '{data: {"ca.crt": $ca}}')
+              kubectl -n $NAMESPACE patch configmap "$ca_configmap" \
+                --type=merge \
+                -p "$patch"
+              kubectl -n peat-system scale deployment peat-operator --replicas=1
+              kubectl -n peat-system rollout status deployment/peat-operator --timeout=2m
 
     - name: write-real-data
       try:
@@ -113,6 +174,18 @@ spec:
                 fi
                 sleep 5
               done
+              kubectl -n $NAMESPACE wait instance/peat-real \
+                --for=jsonpath='{.status.components[0].desiredReplicas}'=0 \
+                --timeout=1m
+              deadline=$(( $(date +%s) + 60 ))
+              while [ "$(kubectl -n $NAMESPACE get secret peat-real-conn \
+                -o jsonpath='{.data.awake}' 2>/dev/null | base64 -d)" != false ]; do
+                if [ "$(date +%s)" -ge "$deadline" ]; then
+                  echo "sleep state was not published to the connection Secret" >&2
+                  exit 1
+                fi
+                sleep 2
+              done
 
               count=$(kubectl -n $NAMESPACE exec pod/peat-client -- psql \
                 -v ON_ERROR_STOP=1 -Atc 'select count(*) from roadmap_health')
@@ -131,6 +204,18 @@ spec:
                   exit 1
                 fi
                 sleep 5
+              done
+              kubectl -n $NAMESPACE wait instance/peat-real \
+                --for=jsonpath='{.status.components[0].desiredReplicas}'=1 \
+                --timeout=1m
+              deadline=$(( $(date +%s) + 60 ))
+              while [ "$(kubectl -n $NAMESPACE get secret peat-real-conn \
+                -o jsonpath='{.data.awake}' 2>/dev/null | base64 -d)" != true ]; do
+                if [ "$(date +%s)" -ge "$deadline" ]; then
+                  echo "wake state was not published to the connection Secret" >&2
+                  exit 1
+                fi
+                sleep 2
               done
               kubectl -n $NAMESPACE get database/peat-real \
                 -o jsonpath='{.status.phase}{" "}{.status.awake}{"\n"}'

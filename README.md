@@ -19,8 +19,12 @@ configuration.
 
 - PostgreSQL versions 18 and 19.
 - The `single` topology.
-- PEAT lifecycle status (`Creating`, `Ready`, `Closed`, `Moving`, `Failed`).
+- PEAT lifecycle status (`Creating`, `Ready`, `Closed`, `Moving`, `Failed`),
+  including sleeping compute, applied PostgreSQL version, memory and resize
+  state.
 - OpenEverest connection Secrets populated from PEAT's login Secret and CA.
+- Reconciliation when PEAT rotates or recreates its login Secret or CA
+  ConfigMap.
 - Owner-reference cleanup when an `Instance` is deleted.
 
 It does not expose replicas, CPU/memory, storage sizing, backups, restore,

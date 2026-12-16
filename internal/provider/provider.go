@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"strconv"
@@ -11,8 +12,13 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/log"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
+	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
 
 	"github.com/openeverest/provider-peat/definition"
@@ -42,7 +48,11 @@ func New() *Provider {
 		BaseProvider: controller.BaseProvider{
 			ProviderName: common.ProviderName,
 			SchemeFuncs:  []func(*runtime.Scheme) error{registerDatabaseTypes},
-			WatchConfigs: []controller.WatchConfig{databaseWatch()},
+			WatchConfigs: []controller.WatchConfig{
+				databaseWatch(),
+				connectionSecretWatch(),
+				connectionCAWatch(),
+			},
 		},
 	}
 }
@@ -58,6 +68,41 @@ func databaseWatch() controller.WatchConfig {
 	db := &unstructured.Unstructured{}
 	db.SetGroupVersionKind(databaseGVK)
 	return controller.WatchOwned(db)
+}
+
+func connectionSecretWatch() controller.WatchConfig {
+	return controller.WatchExternal(
+		&corev1.Secret{},
+		handler.EnqueueRequestsFromMapFunc(connectionObjectRequests),
+		controller.ResourceVersionChangedPredicate,
+	)
+}
+
+func connectionCAWatch() controller.WatchConfig {
+	return controller.WatchExternal(
+		&corev1.ConfigMap{},
+		handler.EnqueueRequestsFromMapFunc(connectionObjectRequests),
+		controller.ResourceVersionChangedPredicate,
+	)
+}
+
+func connectionObjectRequests(_ context.Context, obj client.Object) []reconcile.Request {
+	seen := make(map[types.NamespacedName]struct{})
+	requests := make([]reconcile.Request, 0, len(obj.GetOwnerReferences()))
+	for _, owner := range obj.GetOwnerReferences() {
+		if owner.APIVersion != databaseGVK.GroupVersion().String() ||
+			owner.Kind != databaseGVK.Kind ||
+			owner.Name == "" {
+			continue
+		}
+		name := types.NamespacedName{Namespace: obj.GetNamespace(), Name: owner.Name}
+		if _, ok := seen[name]; ok {
+			continue
+		}
+		seen[name] = struct{}{}
+		requests = append(requests, reconcile.Request{NamespacedName: name})
+	}
+	return requests
 }
 
 // Sync creates or updates the PEAT Database represented by an Instance.
@@ -153,17 +198,28 @@ func (p *Provider) Status(c *controller.Context) (controller.Status, error) {
 		message := statusMessage(peatStatus.Message, "database is closed")
 		return controller.Progressing(message).
 			WithUnavailable("Closed", message).
-			WithProblem("DatabaseClosed", message), nil
+			WithProblem("DatabaseClosed", message).
+			WithDesiredReplicas(common.ComponentEngine, 0), nil
 	case "Failed":
 		message := statusMessage(peatStatus.Message, "PEAT reported the database as failed")
 		return controller.Failed(message).
 			WithTerminalProblem("PeatDatabaseFailed", message), nil
 	case "Creating":
-		return controller.Progressing(statusMessage(peatStatus.Message, "PEAT is creating the database")), nil
+		return controller.Progressing(statusMessage(peatStatus.Message, "PEAT is creating the database")).
+			WithDesiredReplicas(common.ComponentEngine, 1), nil
 	case "Moving":
-		return controller.Progressing(statusMessage(peatStatus.Message, "PEAT is moving the database")), nil
+		message := statusMessage(peatStatus.Move.Message,
+			statusMessage(peatStatus.Message, "PEAT is moving the database"))
+		return controller.Progressing(message).
+			WithOperation(
+				corev1alpha1.ConditionUpgrading,
+				"PeatMove",
+				message,
+			).
+			WithDesiredReplicas(common.ComponentEngine, 1), nil
 	case "Deleting":
-		return controller.Progressing(statusMessage(peatStatus.Message, "PEAT is deleting the database")), nil
+		return controller.Progressing(statusMessage(peatStatus.Message, "PEAT is deleting the database")).
+			WithDesiredReplicas(common.ComponentEngine, 0), nil
 	case "":
 		return controller.Progressing("waiting for PEAT to report database status"), nil
 	default:
@@ -200,7 +256,46 @@ func (p *Provider) readyStatus(c *controller.Context, status peatDatabaseStatus)
 		}
 	}
 
-	return controller.ReadyWithConnectionDetails(details), nil
+	return readyWithPeatStatus(details, status), nil
+}
+
+func readyWithPeatStatus(details controller.ConnectionDetails, status peatDatabaseStatus) controller.Status {
+	desiredReplicas := int32(1)
+	if status.Awake != nil && !*status.Awake {
+		desiredReplicas = 0
+	}
+	if status.PGVersion != 0 {
+		details.AdditionalProperties["pgVersion"] = strconv.FormatInt(status.PGVersion, 10)
+	}
+	if status.Awake != nil {
+		details.AdditionalProperties["awake"] = strconv.FormatBool(*status.Awake)
+	}
+	if status.Memory.Request != "" {
+		details.AdditionalProperties["memory.request"] = status.Memory.Request
+	}
+	if status.Memory.Limit != "" {
+		details.AdditionalProperties["memory.limit"] = status.Memory.Limit
+	}
+	if status.Resize != "" {
+		details.AdditionalProperties["resize"] = status.Resize
+	}
+
+	message := status.Message
+	if status.Awake != nil && !*status.Awake {
+		message = "PEAT database is asleep; the next client connection will wake it"
+	}
+	out := controller.ReadyWithConnectionDetails(details).
+		WithAvailable(controller.Available).
+		WithDesiredReplicas(common.ComponentEngine, desiredReplicas)
+	out.Message = message
+	if status.Resize != "" {
+		out = out.WithOperation(
+			corev1alpha1.ConditionStorageResizing,
+			"PeatComputeResizing",
+			status.Resize,
+		)
+	}
+	return out
 }
 
 func connectionDetailsFromSecret(secret *corev1.Secret) controller.ConnectionDetails {
@@ -231,6 +326,21 @@ type peatDatabaseStatus struct {
 	LoginSecret        string
 	CAConfigMap        string
 	ObservedGeneration int64
+	Awake              *bool
+	PGVersion          int64
+	Memory             peatMemoryStatus
+	Resize             string
+	Move               peatMoveStatus
+}
+
+type peatMemoryStatus struct {
+	Request string
+	Limit   string
+}
+
+type peatMoveStatus struct {
+	State   string
+	Message string
 }
 
 func readDatabaseStatus(db *unstructured.Unstructured) (peatDatabaseStatus, error) {
@@ -258,7 +368,46 @@ func readDatabaseStatus(db *unstructured.Unstructured) (peatDatabaseStatus, erro
 	); err != nil {
 		return status, fmt.Errorf("read PEAT Database status.observedGeneration: %w", err)
 	}
+	if status.Awake, _, err = nestedBoolPointer(db.Object, "status", "awake"); err != nil {
+		return status, fmt.Errorf("read PEAT Database status.awake: %w", err)
+	}
+	if status.PGVersion, _, err = unstructured.NestedInt64(db.Object, "status", "pgVersion"); err != nil {
+		return status, fmt.Errorf("read PEAT Database status.pgVersion: %w", err)
+	}
+	if status.Memory.Request, _, err = unstructured.NestedString(
+		db.Object,
+		"status",
+		"memory",
+		"request",
+	); err != nil {
+		return status, fmt.Errorf("read PEAT Database status.memory.request: %w", err)
+	}
+	if status.Memory.Limit, _, err = unstructured.NestedString(
+		db.Object,
+		"status",
+		"memory",
+		"limit",
+	); err != nil {
+		return status, fmt.Errorf("read PEAT Database status.memory.limit: %w", err)
+	}
+	if status.Resize, _, err = unstructured.NestedString(db.Object, "status", "resize"); err != nil {
+		return status, fmt.Errorf("read PEAT Database status.resize: %w", err)
+	}
+	if status.Move.State, _, err = unstructured.NestedString(db.Object, "status", "move", "state"); err != nil {
+		return status, fmt.Errorf("read PEAT Database status.move.state: %w", err)
+	}
+	if status.Move.Message, _, err = unstructured.NestedString(db.Object, "status", "move", "message"); err != nil {
+		return status, fmt.Errorf("read PEAT Database status.move.message: %w", err)
+	}
 	return status, nil
+}
+
+func nestedBoolPointer(obj map[string]any, fields ...string) (*bool, bool, error) {
+	value, found, err := unstructured.NestedBool(obj, fields...)
+	if err != nil || !found {
+		return nil, found, err
+	}
+	return &value, true, nil
 }
 
 func statusMessage(message, fallback string) string {

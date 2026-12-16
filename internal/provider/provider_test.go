@@ -1,14 +1,21 @@
 package provider
 
 import (
+	"context"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
 
 	"github.com/openeverest/provider-peat/definition"
 )
@@ -75,6 +82,17 @@ func TestReadDatabaseStatus(t *testing.T) {
 			"loginSecret":        "orders-login",
 			"caConfigMap":        "peat-ca",
 			"observedGeneration": int64(3),
+			"awake":              false,
+			"pgVersion":          int64(19),
+			"memory": map[string]any{
+				"request": "512Mi",
+				"limit":   "1Gi",
+			},
+			"resize": "waiting for room on a machine",
+			"move": map[string]any{
+				"state":   "comparing",
+				"message": "comparing row counts",
+			},
 		},
 	}}
 
@@ -86,7 +104,88 @@ func TestReadDatabaseStatus(t *testing.T) {
 		LoginSecret:        "orders-login",
 		CAConfigMap:        "peat-ca",
 		ObservedGeneration: 3,
+		Awake:              boolPointer(false),
+		PGVersion:          19,
+		Memory: peatMemoryStatus{
+			Request: "512Mi",
+			Limit:   "1Gi",
+		},
+		Resize: "waiting for room on a machine",
+		Move: peatMoveStatus{
+			State:   "comparing",
+			Message: "comparing row counts",
+		},
 	}, status)
+}
+
+func TestReadyWithPeatStatus(t *testing.T) {
+	t.Parallel()
+
+	status := readyWithPeatStatus(controller.ConnectionDetails{
+		Type: "postgresql",
+		AdditionalProperties: map[string]string{
+			"database": "app",
+		},
+	}, peatDatabaseStatus{
+		Awake:     boolPointer(false),
+		PGVersion: 19,
+		Memory: peatMemoryStatus{
+			Request: "512Mi",
+			Limit:   "1Gi",
+		},
+		Resize: "waiting for room on a machine",
+	})
+
+	assert.True(t, status.Converged)
+	assert.Equal(t, controller.Available, status.Available)
+	assert.Equal(t, "PEAT database is asleep; the next client connection will wake it", status.Message)
+	assert.Equal(t, []controller.ComponentReplicas{{
+		Component: "engine",
+		Desired:   0,
+	}}, status.DesiredReplicas)
+	require.Len(t, status.Operations, 1)
+	assert.Equal(t, corev1alpha1.ConditionStorageResizing, status.Operations[0].Type)
+	assert.Equal(t, "PeatComputeResizing", status.Operations[0].Reason)
+	assert.Equal(t, "false", status.ConnectionDetails.AdditionalProperties["awake"])
+	assert.Equal(t, "19", status.ConnectionDetails.AdditionalProperties["pgVersion"])
+	assert.Equal(t, "512Mi", status.ConnectionDetails.AdditionalProperties["memory.request"])
+	assert.Equal(t, "1Gi", status.ConnectionDetails.AdditionalProperties["memory.limit"])
+}
+
+func TestConnectionObjectRequests(t *testing.T) {
+	t.Parallel()
+
+	objects := []client.Object{
+		&corev1.Secret{ObjectMeta: metav1.ObjectMeta{
+			Namespace: "shop",
+			OwnerReferences: []metav1.OwnerReference{
+				{APIVersion: databaseGVK.GroupVersion().String(), Kind: databaseGVK.Kind, Name: "orders"},
+				{APIVersion: databaseGVK.GroupVersion().String(), Kind: databaseGVK.Kind, Name: "orders"},
+				{APIVersion: "core.openeverest.io/v1alpha1", Kind: "Instance", Name: "orders"},
+			},
+		}},
+		&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{
+			Namespace: "shop",
+			OwnerReferences: []metav1.OwnerReference{
+				{APIVersion: databaseGVK.GroupVersion().String(), Kind: databaseGVK.Kind, Name: "orders"},
+				{APIVersion: databaseGVK.GroupVersion().String(), Kind: databaseGVK.Kind, Name: "orders-dev"},
+			},
+		}},
+	}
+
+	requests := connectionObjectRequests(context.Background(), objects[0])
+	require.Len(t, requests, 1)
+	assert.Equal(t, types.NamespacedName{Namespace: "shop", Name: "orders"}, requests[0].NamespacedName)
+
+	requests = connectionObjectRequests(context.Background(), objects[1].(*corev1.ConfigMap))
+	require.Len(t, requests, 2)
+	assert.ElementsMatch(t, []types.NamespacedName{
+		{Namespace: "shop", Name: "orders"},
+		{Namespace: "shop", Name: "orders-dev"},
+	}, []types.NamespacedName{
+		requests[0].NamespacedName,
+		requests[1].NamespacedName,
+	})
 }
 
 func TestConnectionDetailsFromSecret(t *testing.T) {
@@ -111,4 +210,8 @@ func TestConnectionDetailsFromSecret(t *testing.T) {
 	assert.Equal(t, "secret", details.Password)
 	assert.Equal(t, "postgres://app:secret@orders.peat-db.svc/app", details.URI)
 	assert.Equal(t, "app", details.AdditionalProperties["database"])
+}
+
+func boolPointer(value bool) *bool {
+	return &value
 }
