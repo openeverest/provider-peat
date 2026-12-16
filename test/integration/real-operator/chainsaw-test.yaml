@@ -31,7 +31,7 @@ spec:
     - name: install-persistent-s3
       try:
         - apply:
-            file: manifests/00-minio.yaml
+            file: 00-minio.yaml
         - script:
             content: |
               kubectl -n minio wait pvc/minio-data --for=jsonpath='{.status.phase}'=Bound --timeout=3m
@@ -40,7 +40,7 @@ spec:
     - name: create-peat-platform
       try:
         - apply:
-            file: manifests/10-platform.yaml
+            file: 10-platform.yaml
         - script:
             content: |
               kubectl -n peat wait platform/peat \
@@ -52,7 +52,7 @@ spec:
     - name: create-instance
       try:
         - apply:
-            file: manifests/20-instance.yaml
+            file: 20-instance.yaml
         - script:
             content: |
               kubectl -n $NAMESPACE wait database/peat-real \
@@ -130,7 +130,7 @@ spec:
     - name: write-real-data
       try:
         - apply:
-            file: manifests/30-client.yaml
+            file: 30-client.yaml
         - script:
             content: |
               kubectl -n $NAMESPACE wait pod/peat-client \
