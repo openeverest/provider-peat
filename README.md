@@ -19,11 +19,16 @@ configuration.
 
 - PostgreSQL versions 18 and 19.
 - The `single` topology.
-- PEAT lifecycle status (`Creating`, `Ready`, `Closed`, `Moving`, `Failed`).
+- Per-Instance compute memory requests/limits and idle timeout.
+- PEAT lifecycle status (`Creating`, `Ready`, `Closed`, `Moving`, `Failed`),
+  including sleeping compute, applied PostgreSQL version, memory and resize
+  state.
 - OpenEverest connection Secrets populated from PEAT's login Secret and CA.
+- Reconciliation when PEAT rotates or recreates its login Secret or CA
+  ConfigMap.
 - Owner-reference cleanup when an `Instance` is deleted.
 
-It does not expose replicas, CPU/memory, storage sizing, backups, restore,
+It does not expose replicas, CPU sizing, storage sizing, backups, restore,
 monitoring, or PEAT move/sleep controls. Branching is available through the
 provider's instance-wide `parent` and optional `at` parameters for integration
 with the OpenEverest branching plugin.
@@ -77,6 +82,13 @@ spec:
     engine:
       type: postgresql
       version: "19"
+      resources:
+        requests:
+          memory: 512Mi
+        limits:
+          memory: 1Gi
+  parameters:
+    idleAfter: 30m
 ```
 
 The provider creates `Database/orders` in the same namespace. Once PEAT

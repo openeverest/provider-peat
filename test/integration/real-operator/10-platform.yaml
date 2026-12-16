@@ -33,7 +33,7 @@ spec:
       request: 32Mi
       limit: 128Mi
   computes:
-    idleAfter: 1m
+    idleAfter: 30m
     memory:
       request: 256Mi
       limit: 512Mi

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -45,6 +46,11 @@ func TestValidate(t *testing.T) {
 				"spec.components[engine].service",
 			},
 		},
+		{fixture: "testdata/validate/idle-after.yaml"},
+		{
+			fixture: "testdata/validate/invalid-idle-after.yaml",
+			want:    []string{"spec.parameters.idleAfter"},
+		},
 	}
 
 	for _, tt := range tests {
@@ -81,11 +87,15 @@ func TestValidateWarnsForIgnoredFields(t *testing.T) {
 			Topology: &corev1alpha1.TopologySpec{Type: "single"},
 			Components: map[string]corev1alpha1.ComponentSpec{
 				"engine": {
-					Type:             "postgresql",
-					Version:          "19",
-					Image:            "example.invalid/postgres:custom",
-					Storage:          &corev1alpha1.Storage{},
-					Resources:        &corev1.ResourceRequirements{},
+					Type:    "postgresql",
+					Version: "19",
+					Image:   "example.invalid/postgres:custom",
+					Storage: &corev1alpha1.Storage{},
+					Resources: &corev1.ResourceRequirements{
+						Requests: corev1.ResourceList{
+							corev1.ResourceCPU: resource.MustParse("250m"),
+						},
+					},
 					Replicas:         &replicas,
 					SchedulingPolicy: &commonv1alpha1.SchedulingPolicy{},
 					Service:          &corev1alpha1.Service{},
@@ -112,4 +122,55 @@ func TestValidateWarnsForIgnoredFields(t *testing.T) {
 		"spec.components[engine].schedulingPolicy: accepted for backward compatibility but unsupported by provider-peat; the value is ignored",
 		"spec.components[engine].service: accepted for backward compatibility but unsupported by provider-peat; the value is ignored",
 	}, result.Warnings)
+}
+
+func TestValidateMemoryPolicy(t *testing.T) {
+	t.Parallel()
+
+	instance := &corev1alpha1.Instance{
+		Spec: corev1alpha1.InstanceSpec{
+			Components: map[string]corev1alpha1.ComponentSpec{
+				"engine": {
+					Resources: &corev1.ResourceRequirements{
+						Requests: corev1.ResourceList{
+							corev1.ResourceMemory: resource.MustParse("2Gi"),
+						},
+						Limits: corev1.ResourceList{
+							corev1.ResourceMemory: resource.MustParse("1Gi"),
+						},
+					},
+				},
+			},
+		},
+	}
+
+	result := New().Validate(controller.ValidationInput{Instance: instance})
+	require.Len(t, result.Errors, 1)
+	assert.Equal(t, "spec.components[engine].resources.limits.memory", result.Errors[0].Field)
+	assert.Empty(t, result.Warnings)
+}
+
+func TestValidateAcceptsMemoryOnlyResources(t *testing.T) {
+	t.Parallel()
+
+	instance := &corev1alpha1.Instance{
+		Spec: corev1alpha1.InstanceSpec{
+			Components: map[string]corev1alpha1.ComponentSpec{
+				"engine": {
+					Resources: &corev1.ResourceRequirements{
+						Requests: corev1.ResourceList{
+							corev1.ResourceMemory: resource.MustParse("512Mi"),
+						},
+						Limits: corev1.ResourceList{
+							corev1.ResourceMemory: resource.MustParse("1Gi"),
+						},
+					},
+				},
+			},
+		},
+	}
+
+	result := New().Validate(controller.ValidationInput{Instance: instance})
+	assert.Empty(t, result.Errors)
+	assert.Empty(t, result.Warnings)
 }

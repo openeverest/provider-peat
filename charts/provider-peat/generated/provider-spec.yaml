@@ -17,13 +17,17 @@ spec:
   parametersSchema:
     openAPIV3Schema:
       description: |-
-        Parameters declares instance-wide PEAT branch controls.
+        Parameters declares instance-wide PEAT lifecycle controls.
 
         Parent names an OpenEverest Instance in the same namespace. At is an
-        optional PEAT timestamp or log position at which to branch.
+        optional PEAT timestamp or log position at which to branch. IdleAfter
+        overrides the Platform's compute idle timeout for this Database.
       properties:
         at:
           minLength: 1
+          type: string
+        idleAfter:
+          pattern: ^[0-9]+(s|m|h|d)$
           type: string
         parent:
           maxLength: 253
@@ -41,6 +45,37 @@ spec:
       sections:
         basicInfo:
           components:
+            idleAfter:
+              fieldParams:
+                helperText: A duration such as 30m, 1h or 1d. Leave empty to use the Platform setting.
+                label: Idle timeout
+                placeholder: Use the PEAT Platform default
+              path: spec.parameters.idleAfter
+              uiType: text
+            memory:
+              components:
+                limit:
+                  fieldParams:
+                    badge: Gi
+                    badgeToApi: true
+                    label: Memory limit
+                    step: 0.25
+                  path: spec.components.engine.resources.limits.memory
+                  uiType: number
+                  validation:
+                    min: 0.25
+                request:
+                  fieldParams:
+                    badge: Gi
+                    badgeToApi: true
+                    label: Memory request
+                    step: 0.25
+                  path: spec.components.engine.resources.requests.memory
+                  uiType: number
+                  validation:
+                    min: 0.25
+              groupType: line
+              uiType: group
             version:
               fieldParams:
                 label: Version

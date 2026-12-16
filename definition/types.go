@@ -3,10 +3,11 @@
 // +k8s:openapi-gen=true
 package definition
 
-// Parameters declares instance-wide PEAT branch controls.
+// Parameters declares instance-wide PEAT lifecycle controls.
 //
 // Parent names an OpenEverest Instance in the same namespace. At is an
-// optional PEAT timestamp or log position at which to branch.
+// optional PEAT timestamp or log position at which to branch. IdleAfter
+// overrides the Platform's compute idle timeout for this Database.
 type Parameters struct {
 	// +kubebuilder:validation:MinLength=1
 	// +kubebuilder:validation:MaxLength=253
@@ -16,4 +17,8 @@ type Parameters struct {
 	// +kubebuilder:validation:MinLength=1
 	// +optional
 	At string `json:"at,omitempty"`
+
+	// +kubebuilder:validation:Pattern=`^[0-9]+(s|m|h|d)$`
+	// +optional
+	IdleAfter string `json:"idleAfter,omitempty"`
 }
