@@ -1,0 +1,162 @@
+---
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: real-operator
+spec:
+  description: |
+    Exercise a real PEAT operator and Platform through OpenEverest: create a
+    database, verify TLS data access, stop and wake compute, and delete it.
+  catch:
+    - script:
+        content: |
+          kubectl get platform peat -o yaml || true
+          kubectl -n $NAMESPACE get instance peat-real -o yaml || true
+          kubectl -n $NAMESPACE get database peat-real -o yaml || true
+          kubectl -n peat-system logs deployment/peat-operator --tail=200 || true
+          kubectl -n peat logs deployment/peat-control --tail=200 || true
+          kubectl -n peat-gateway logs deployment/peat-gateway --tail=200 || true
+          kubectl -n provider-system logs deployment/provider-peat --tail=200 || true
+  steps:
+    - name: start-peat-operator
+      try:
+        - script:
+            content: |
+              for node in $(kubectl get nodes -o name); do
+                kubectl label "$node" peat.zabaca.com/machine=true --overwrite
+              done
+              kubectl -n peat-system scale deployment peat-operator --replicas=1
+              kubectl -n peat-system rollout status deployment/peat-operator --timeout=2m
+
+    - name: install-persistent-s3
+      try:
+        - apply:
+            file: manifests/00-minio.yaml
+        - script:
+            content: |
+              kubectl -n minio wait pvc/minio-data --for=jsonpath='{.status.phase}'=Bound --timeout=3m
+              kubectl -n minio rollout status deployment/minio --timeout=3m
+
+    - name: create-peat-platform
+      try:
+        - apply:
+            file: manifests/10-platform.yaml
+        - script:
+            content: |
+              kubectl -n peat wait platform/peat \
+                --for=jsonpath='{.status.phase}'=Ready \
+                --timeout=10m
+              kubectl -n peat get platform peat \
+                -o jsonpath='{.status.message}{"\n"}{range .status.pieces[*]}{.name}{"="}{.phase}{"\n"}{end}'
+
+    - name: create-instance
+      try:
+        - apply:
+            file: manifests/20-instance.yaml
+        - script:
+            content: |
+              kubectl -n $NAMESPACE wait database/peat-real \
+                --for=jsonpath='{.status.phase}'=Ready \
+                --timeout=10m
+              kubectl -n $NAMESPACE wait instance/peat-real \
+                --for=jsonpath='{.status.phase}'=Provisioned \
+                --timeout=3m
+              kubectl -n $NAMESPACE wait instance/peat-real \
+                --for=jsonpath='{.status.connectionSecretRef.name}'=peat-real-conn \
+                --timeout=1m
+              kubectl -n $NAMESPACE get secret peat-real-conn
+
+    - name: write-real-data
+      try:
+        - apply:
+            file: manifests/30-client.yaml
+        - script:
+            content: |
+              kubectl -n $NAMESPACE wait pod/peat-client \
+                --for=condition=Ready \
+                --timeout=2m
+              kubectl -n $NAMESPACE exec pod/peat-client -- psql \
+                -v ON_ERROR_STOP=1 -Atc \
+                'create table roadmap_health (id integer primary key); insert into roadmap_health select generate_series(1, 1000);'
+              count=$(kubectl -n $NAMESPACE exec pod/peat-client -- psql \
+                -v ON_ERROR_STOP=1 -Atc 'select count(*) from roadmap_health')
+              test "$count" = 1000
+              compute_uid=$(kubectl -n peat-compute get pod \
+                -l compute=peat-real \
+                -o jsonpath='{.items[0].metadata.uid}')
+              test -n "$compute_uid"
+              kubectl -n $NAMESPACE annotate pod/peat-client \
+                test.openeverest.io/compute-uid="$compute_uid" \
+                --overwrite
+
+    - name: stop-and-wake-compute
+      try:
+        - script:
+            content: |
+              old_uid=$(kubectl -n $NAMESPACE get pod/peat-client \
+                -o jsonpath='{.metadata.annotations.test\.openeverest\.io/compute-uid}')
+              kubectl -n $NAMESPACE patch database/peat-real \
+                --type=merge \
+                -p '{"spec":{"requests":{"stop":"peat-003-stop"}}}'
+              deadline=$(( $(date +%s) + 180 ))
+              while true; do
+                awake=$(kubectl -n $NAMESPACE get database/peat-real \
+                  -o jsonpath='{.status.awake}' 2>/dev/null || true)
+                if [ "$awake" = false ] &&
+                   ! kubectl -n peat-compute get pod -l compute=peat-real \
+                     --no-headers 2>/dev/null | grep -q .; then
+                  break
+                fi
+                if [ "$(date +%s)" -ge "$deadline" ]; then
+                  echo "PEAT compute did not stop" >&2
+                  exit 1
+                fi
+                sleep 5
+              done
+
+              count=$(kubectl -n $NAMESPACE exec pod/peat-client -- psql \
+                -v ON_ERROR_STOP=1 -Atc 'select count(*) from roadmap_health')
+              test "$count" = 1000
+              deadline=$(( $(date +%s) + 180 ))
+              while true; do
+                new_uid=$(kubectl -n peat-compute get pod \
+                  -l compute=peat-real \
+                  --field-selector=status.phase=Running \
+                  -o jsonpath='{.items[0].metadata.uid}' 2>/dev/null || true)
+                if [ -n "$new_uid" ] && [ "$new_uid" != "$old_uid" ]; then
+                  break
+                fi
+                if [ "$(date +%s)" -ge "$deadline" ]; then
+                  echo "PEAT compute did not wake with a new pod" >&2
+                  exit 1
+                fi
+                sleep 5
+              done
+              kubectl -n $NAMESPACE get database/peat-real \
+                -o jsonpath='{.status.phase}{" "}{.status.awake}{"\n"}'
+
+    - name: delete-instance
+      try:
+        - script:
+            content: |
+              kubectl -n $NAMESPACE delete instance/peat-real \
+                --wait=true \
+                --timeout=5m
+              deadline=$(( $(date +%s) + 180 ))
+              while kubectl -n $NAMESPACE get instance/peat-real >/dev/null 2>&1 ||
+                    kubectl -n $NAMESPACE get database/peat-real >/dev/null 2>&1; do
+                if [ "$(date +%s)" -ge "$deadline" ]; then
+                  echo "Instance or PEAT Database remains after deletion" >&2
+                  exit 1
+                fi
+                sleep 5
+              done
+              if kubectl -n $NAMESPACE get secret/peat-real-conn >/dev/null 2>&1; then
+                echo "OpenEverest connection secret was not deleted" >&2
+                exit 1
+              fi
+              if kubectl -n peat-compute get pod -l compute=peat-real \
+                --no-headers 2>/dev/null | grep -q .; then
+                echo "PEAT compute remains after Instance deletion" >&2
+                exit 1
+              fi
