@@ -1,6 +1,7 @@
 package provider
 
 import (
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
@@ -46,6 +47,13 @@ func (p *Provider) Validate(in controller.ValidationInput) controller.Validation
 			"cannot branch from itself",
 		))
 	}
+	engine, ok := in.Instance.Spec.Components[common.ComponentEngine]
+	if ok {
+		errs = append(errs, validateEngineMemory(
+			field.NewPath("spec", "components").Key(common.ComponentEngine),
+			engine,
+		)...)
+	}
 
 	return controller.ValidationResult{
 		Errors:   errs,
@@ -84,7 +92,7 @@ func ignoredFieldWarnings(instance *corev1alpha1.Instance) []string {
 	if engine.Storage != nil {
 		warn(enginePath.Child("storage"))
 	}
-	if engine.Resources != nil {
+	if hasUnsupportedResourceFields(engine.Resources) {
 		warn(enginePath.Child("resources"))
 	}
 	if engine.Replicas != nil {
@@ -98,4 +106,52 @@ func ignoredFieldWarnings(instance *corev1alpha1.Instance) []string {
 	}
 
 	return warnings
+}
+
+func validateEngineMemory(path *field.Path, engine corev1alpha1.ComponentSpec) field.ErrorList {
+	if engine.Resources == nil {
+		return nil
+	}
+	var errs field.ErrorList
+	request, hasRequest := engine.Resources.Requests[corev1.ResourceMemory]
+	limit, hasLimit := engine.Resources.Limits[corev1.ResourceMemory]
+	if hasRequest && request.Sign() <= 0 {
+		errs = append(errs, field.Invalid(
+			path.Child("resources", "requests", "memory"),
+			request.String(),
+			"must be greater than zero",
+		))
+	}
+	if hasLimit && limit.Sign() <= 0 {
+		errs = append(errs, field.Invalid(
+			path.Child("resources", "limits", "memory"),
+			limit.String(),
+			"must be greater than zero",
+		))
+	}
+	if hasRequest && hasLimit && limit.Cmp(request) < 0 {
+		errs = append(errs, field.Invalid(
+			path.Child("resources", "limits", "memory"),
+			limit.String(),
+			"must be greater than or equal to the memory request",
+		))
+	}
+	return errs
+}
+
+func hasUnsupportedResourceFields(resources *corev1.ResourceRequirements) bool {
+	if resources == nil {
+		return false
+	}
+	for name := range resources.Requests {
+		if name != corev1.ResourceMemory {
+			return true
+		}
+	}
+	for name := range resources.Limits {
+		if name != corev1.ResourceMemory {
+			return true
+		}
+	}
+	return len(resources.Claims) != 0
 }

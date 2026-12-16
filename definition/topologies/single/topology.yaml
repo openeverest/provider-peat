@@ -19,3 +19,34 @@ ui:
             optionsPathConfig:
               labelPath: name
               valuePath: name
+        idleAfter:
+          uiType: text
+          path: spec.parameters.idleAfter
+          fieldParams:
+            label: Idle timeout
+            placeholder: Use the PEAT Platform default
+            helperText: A duration such as 30m, 1h or 1d. Leave empty to use the Platform setting.
+        memory:
+          uiType: group
+          groupType: line
+          components:
+            request:
+              path: spec.components.engine.resources.requests.memory
+              uiType: number
+              fieldParams:
+                label: Memory request
+                step: 0.25
+                badge: Gi
+                badgeToApi: true
+              validation:
+                min: 0.25
+            limit:
+              path: spec.components.engine.resources.limits.memory
+              uiType: number
+              fieldParams:
+                label: Memory limit
+                step: 0.25
+                badge: Gi
+                badgeToApi: true
+              validation:
+                min: 0.25

@@ -35,8 +35,11 @@ The chart installs the provider only. It does not install PEAT, create a
 | `spec.topology.type` | Only `single`. |
 | `spec.components.engine.type` | Must be `postgresql`. |
 | `spec.components.engine.version` | Must be `18` or `19`; it resolves to the PEAT PostgreSQL image catalog. |
+| `spec.components.engine.resources.requests.memory` | Optional PEAT compute memory request. |
+| `spec.components.engine.resources.limits.memory` | Optional PEAT compute memory limit; it must not be lower than the request. |
 | `spec.parameters.parent` | Optional same-namespace OpenEverest/PEAT Database name from which to create a branch or point-in-time copy. The value is immutable in PEAT after creation. |
 | `spec.parameters.at` | Optional PEAT timestamp or log position. Requires `parent`. The syntax is delegated to the pinned PEAT release. |
+| `spec.parameters.idleAfter` | Optional per-Database idle duration overriding the PEAT Platform default. Uses PEAT's `s`, `m`, `h`, or `d` duration format. |
 
 The provider writes this PEAT shape:
 
@@ -50,6 +53,10 @@ spec:
   pgVersion: <18 or 19>
   parent: <optional parent>
   at: <optional timestamp or log position>
+  idleAfter: <optional duration>
+  memory:
+    request: <optional quantity>
+    limit: <optional quantity>
 ```
 
 Fields omitted from the OpenEverest Instance are omitted from the PEAT
@@ -65,15 +72,15 @@ warnings when they are present:
 
 - `spec.components.engine.image`;
 - `spec.components.engine.storage`;
-- `spec.components.engine.resources`;
 - `spec.components.engine.replicas`;
 - `spec.components.engine.schedulingPolicy`;
 - `spec.components.engine.service`;
 - `spec.components.engine.parameters`.
 
 These values do not change the PEAT `Database` today. In particular, a custom
-image, CPU/memory request, Service type, or replica count is not applied by
-the provider.
+image, CPU resource, Service type, or replica count is not applied by the
+provider. A `resources` block containing memory plus ignored CPU/other
+resources applies the memory values and warns about the rest.
 
 `spec.topology.parameters` and
 `spec.components.engine.parameters` are different: this provider declares no
@@ -106,6 +113,7 @@ Admission and pre-sync validation guarantee:
 - the selected component and bundle versions are in the provider catalog;
 - `at` has a `parent`;
 - an Instance cannot branch from itself.
+- memory requests and limits are positive; a limit is not below its request.
 
 The provider currently delegates these rules to PEAT:
 
@@ -180,8 +188,7 @@ the combined OpenEverest, PEAT, and Kubernetes matrix.
 - PEAT Platform creation or adoption;
 - S3 bucket and credential management;
 - node labels, PEAT storage class selection, and disk encryption;
-- replicas, compute resources, storage sizing, service exposure, or custom
-  images;
+- replicas, CPU resources, storage sizing, service exposure, or custom images;
 - sleep/close/open requests;
 - backup schedules, Backup/Restore CRs, and recovery-window reporting;
 - in-place restore;

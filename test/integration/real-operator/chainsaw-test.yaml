@@ -76,6 +76,12 @@ spec:
                 -o jsonpath='{.data.awake}' | base64 -d)" = false
               test "$(kubectl -n $NAMESPACE get secret peat-real-conn \
                 -o jsonpath='{.data.pgVersion}' | base64 -d)" = 19
+              test "$(kubectl -n $NAMESPACE get database peat-real \
+                -o jsonpath='{.spec.idleAfter}')" = 1m
+              test "$(kubectl -n $NAMESPACE get database peat-real \
+                -o jsonpath='{.spec.memory.request}')" = 256Mi
+              test "$(kubectl -n $NAMESPACE get database peat-real \
+                -o jsonpath='{.spec.memory.limit}')" = 512Mi
 
     - name: watch-connection-objects
       try:
@@ -168,16 +174,46 @@ spec:
                 test.openeverest.io/compute-uid="$compute_uid" \
                 --overwrite
 
-    - name: stop-and-wake-compute
+    - name: resize-compute
       try:
         - script:
             content: |
               set -eu
               old_uid=$(kubectl -n $NAMESPACE get pod/peat-client \
                 -o jsonpath='{.metadata.annotations.test\.openeverest\.io/compute-uid}')
-              kubectl -n $NAMESPACE patch database/peat-real \
+              kubectl -n $NAMESPACE patch instance peat-real \
                 --type=merge \
-                -p '{"spec":{"requests":{"stop":"peat-003-stop"}}}'
+                -p '{"spec":{"components":{"engine":{"resources":{"requests":{"memory":"384Mi"},"limits":{"memory":"768Mi"}}}}}}'
+              kubectl -n $NAMESPACE wait database/peat-real \
+                --for=jsonpath='{.spec.memory.request}'=384Mi \
+                --timeout=2m
+              kubectl -n $NAMESPACE wait database/peat-real \
+                --for=jsonpath='{.spec.memory.limit}'=768Mi \
+                --timeout=2m
+              kubectl -n $NAMESPACE wait database/peat-real \
+                --for=jsonpath='{.status.memory.request}'=384Mi \
+                --timeout=3m
+              kubectl -n $NAMESPACE wait database/peat-real \
+                --for=jsonpath='{.status.memory.limit}'=768Mi \
+                --timeout=3m
+              new_uid=$(kubectl -n peat-compute get pod \
+                -l compute=peat-real \
+                -o jsonpath='{.items[0].metadata.uid}')
+              test "$new_uid" = "$old_uid"
+              count=$(kubectl -n $NAMESPACE exec pod/peat-client -- psql \
+                -v ON_ERROR_STOP=1 -Atc 'select count(*) from roadmap_health')
+              test "$count" = 1000
+              test "$(kubectl -n $NAMESPACE get secret peat-real-conn \
+                -o jsonpath='{.data.memory\.request}' | base64 -d)" = 384Mi
+              test "$(kubectl -n $NAMESPACE get secret peat-real-conn \
+                -o jsonpath='{.data.memory\.limit}' | base64 -d)" = 768Mi
+
+    - name: idle-and-wake-compute
+      try:
+        - script:
+            content: |
+              old_uid=$(kubectl -n $NAMESPACE get pod/peat-client \
+                -o jsonpath='{.metadata.annotations.test\.openeverest\.io/compute-uid}')
               deadline=$(( $(date +%s) + 180 ))
               while true; do
                 awake=$(kubectl -n $NAMESPACE get database/peat-real \

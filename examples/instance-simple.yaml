@@ -13,3 +13,10 @@ spec:
     engine:
       type: postgresql
       version: "19"
+      resources:
+        requests:
+          memory: 512Mi
+        limits:
+          memory: 1Gi
+  parameters:
+    idleAfter: 30m

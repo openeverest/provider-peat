@@ -116,7 +116,7 @@ func (p *Provider) Sync(c *controller.Context) error {
 	if err != nil {
 		return fmt.Errorf("read PEAT parameters: %w", err)
 	}
-	db, err := newDatabase(c.Name(), c.Namespace(), engine.Version, parameters)
+	db, err := newDatabase(c.Name(), c.Namespace(), engine, parameters)
 	if err != nil {
 		return fmt.Errorf("build PEAT Database: %w", err)
 	}
@@ -124,15 +124,16 @@ func (p *Provider) Sync(c *controller.Context) error {
 }
 
 func newDatabase(
-	name, namespace, version string,
+	name, namespace string,
+	engine corev1alpha1.ComponentSpec,
 	parameters definition.Parameters,
 ) (*unstructured.Unstructured, error) {
-	pgVersion, err := strconv.Atoi(version)
+	pgVersion, err := strconv.Atoi(engine.Version)
 	if err != nil {
-		return nil, fmt.Errorf("invalid PostgreSQL version %q", version)
+		return nil, fmt.Errorf("invalid PostgreSQL version %q", engine.Version)
 	}
 	if pgVersion != 18 && pgVersion != 19 {
-		return nil, fmt.Errorf("unsupported PostgreSQL version %q", version)
+		return nil, fmt.Errorf("unsupported PostgreSQL version %q", engine.Version)
 	}
 
 	spec := map[string]any{
@@ -143,6 +144,21 @@ func newDatabase(
 	}
 	if parameters.At != "" {
 		spec["at"] = parameters.At
+	}
+	if parameters.IdleAfter != "" {
+		spec["idleAfter"] = parameters.IdleAfter
+	}
+	if engine.Resources != nil {
+		memory := make(map[string]any, 2)
+		if request, ok := engine.Resources.Requests[corev1.ResourceMemory]; ok {
+			memory["request"] = request.String()
+		}
+		if limit, ok := engine.Resources.Limits[corev1.ResourceMemory]; ok {
+			memory["limit"] = limit.String()
+		}
+		if len(memory) != 0 {
+			spec["memory"] = memory
+		}
 	}
 
 	db := &unstructured.Unstructured{
