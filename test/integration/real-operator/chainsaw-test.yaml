@@ -209,9 +209,20 @@ spec:
                 fi
                 sleep 2
               done
-              count=$(kubectl -n $NAMESPACE exec pod/peat-client -- psql \
-                -v ON_ERROR_STOP=1 -Atc 'select count(*) from roadmap_health')
-              test "$count" = 1000
+              deadline=$(( $(date +%s) + 120 ))
+              while ! count=$(kubectl -n $NAMESPACE exec pod/peat-client -- \
+                env PGCONNECT_TIMEOUT=10 psql -v ON_ERROR_STOP=1 -Atc \
+                'select count(*) from roadmap_health' 2>/dev/null) || [ "$count" != 1000 ]; do
+                if [ "$(date +%s)" -ge "$deadline" ]; then
+                  echo "moved database did not serve the preserved rows" >&2
+                  exit 1
+                fi
+                sleep 2
+              done
+              kubectl -n peat-compute wait pod \
+                -l compute=peat-real \
+                --for=condition=Ready \
+                --timeout=2m
               compute_uid=$(kubectl -n peat-compute get pod \
                 -l compute=peat-real \
                 -o jsonpath='{.items[0].metadata.uid}')
