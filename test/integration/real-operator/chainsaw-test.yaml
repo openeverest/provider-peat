@@ -192,6 +192,9 @@ spec:
               kubectl -n $NAMESPACE wait database/peat-real \
                 --for=jsonpath='{.status.pgVersion}'=19 \
                 --timeout=15m
+              kubectl -n $NAMESPACE wait database/peat-real \
+                --for=jsonpath='{.status.move.state}'=done \
+                --timeout=15m
               test "$(kubectl -n $NAMESPACE get database peat-real \
                 -o jsonpath='{.status.move.state}')" = done
               test "$(kubectl -n $NAMESPACE get database peat-real \
