@@ -37,4 +37,31 @@ type Parameters struct {
 	// +kubebuilder:validation:MaxLength=253
 	// +optional
 	Stop string `json:"stop,omitempty"`
+
+	// KeepOldFor controls how long PEAT keeps the old stopped copy after a
+	// successful PostgreSQL major version move.
+	// +kubebuilder:validation:Pattern=`^[0-9]+(s|m|h|d)$`
+	// +optional
+	KeepOldFor string `json:"keepOldFor,omitempty"`
+
+	// +kubebuilder:validation:Enum=counts;full
+	// +optional
+	MoveVerify string `json:"moveVerify,omitempty"`
+
+	// RehearseMove asks PEAT to copy and compare a newer PostgreSQL version
+	// without switching. Its format is <version> or <version>@<unique-token>.
+	// +kubebuilder:validation:Pattern=`^[0-9]+(@.+)?$`
+	// +kubebuilder:validation:MaxLength=253
+	// +optional
+	RehearseMove string `json:"rehearseMove,omitempty"`
+
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	// +optional
+	RetryMove string `json:"retryMove,omitempty"`
+
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	// +optional
+	MoveBack string `json:"moveBack,omitempty"`
 }

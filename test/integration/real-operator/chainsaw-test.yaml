@@ -75,13 +75,17 @@ spec:
               test "$(kubectl -n $NAMESPACE get secret peat-real-conn \
                 -o jsonpath='{.data.awake}' | base64 -d)" = false
               test "$(kubectl -n $NAMESPACE get secret peat-real-conn \
-                -o jsonpath='{.data.pgVersion}' | base64 -d)" = 19
+                -o jsonpath='{.data.pgVersion}' | base64 -d)" = 18
               test "$(kubectl -n $NAMESPACE get database peat-real \
                 -o jsonpath='{.spec.idleAfter}')" = 1m
               test "$(kubectl -n $NAMESPACE get database peat-real \
                 -o jsonpath='{.spec.memory.request}')" = 256Mi
               test "$(kubectl -n $NAMESPACE get database peat-real \
                 -o jsonpath='{.spec.memory.limit}')" = 512Mi
+              test "$(kubectl -n $NAMESPACE get database peat-real \
+                -o jsonpath='{.spec.keepOldFor}')" = 30s
+              test "$(kubectl -n $NAMESPACE get database peat-real \
+                -o jsonpath='{.spec.moveVerify}')" = full
 
     - name: watch-connection-objects
       try:
@@ -166,6 +170,48 @@ spec:
                 desired=$(kubectl -n $NAMESPACE get instance peat-real \
                   -o jsonpath='{range .status.components[?(@.name=="engine")]}{.desiredReplicas}{end}')
               done
+              compute_uid=$(kubectl -n peat-compute get pod \
+                -l compute=peat-real \
+                -o jsonpath='{.items[0].metadata.uid}')
+              test -n "$compute_uid"
+              kubectl -n $NAMESPACE annotate pod/peat-client \
+                test.openeverest.io/compute-uid="$compute_uid" \
+                --overwrite
+
+    - name: major-version-move
+      try:
+        - script:
+            content: |
+              set -eu
+              kubectl -n $NAMESPACE patch instance peat-real \
+                --type=merge \
+                -p '{"spec":{"version":"19","components":{"engine":{"version":"19","resources":{"requests":{"memory":"256Mi"},"limits":{"memory":"512Mi"}}}}}}'
+              kubectl -n $NAMESPACE wait database/peat-real \
+                --for=jsonpath='{.spec.pgVersion}'=19 \
+                --timeout=2m
+              kubectl -n $NAMESPACE wait database/peat-real \
+                --for=jsonpath='{.status.pgVersion}'=19 \
+                --timeout=15m
+              test "$(kubectl -n $NAMESPACE get database peat-real \
+                -o jsonpath='{.status.move.state}')" = done
+              test "$(kubectl -n $NAMESPACE get database peat-real \
+                -o jsonpath='{.status.move.from}')" = 18
+              test "$(kubectl -n $NAMESPACE get database peat-real \
+                -o jsonpath='{.status.move.to}')" = 19
+              test "$(kubectl -n $NAMESPACE get database peat-real \
+                -o jsonpath='{.status.move.verify}')" = full
+              deadline=$(( $(date +%s) + 60 ))
+              while [ "$(kubectl -n $NAMESPACE get secret peat-real-conn \
+                -o jsonpath='{.data.move\.state}' 2>/dev/null | base64 -d)" != done ]; do
+                if [ "$(date +%s)" -ge "$deadline" ]; then
+                  echo "move completion was not published" >&2
+                  exit 1
+                fi
+                sleep 2
+              done
+              count=$(kubectl -n $NAMESPACE exec pod/peat-client -- psql \
+                -v ON_ERROR_STOP=1 -Atc 'select count(*) from roadmap_health')
+              test "$count" = 1000
               compute_uid=$(kubectl -n peat-compute get pod \
                 -l compute=peat-real \
                 -o jsonpath='{.items[0].metadata.uid}')

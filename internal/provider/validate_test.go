@@ -6,6 +6,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
+	"k8s.io/apimachinery/pkg/runtime"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -65,6 +66,7 @@ func TestValidate(t *testing.T) {
 			fixture: "testdata/validate/replica-with-parent.yaml",
 			want:    []string{"spec.parameters.replicaOf"},
 		},
+		{fixture: "testdata/validate/move-controls.yaml"},
 	}
 
 	for _, tt := range tests {
@@ -80,6 +82,53 @@ func TestValidate(t *testing.T) {
 			assert.ElementsMatch(t, tt.wantWarnings, warningPaths(res.Warnings), "warnings: %v", res.Warnings)
 		})
 	}
+}
+
+func TestValidateRejectsUnsafeVersionMoves(t *testing.T) {
+	t.Parallel()
+
+	old := &corev1alpha1.Instance{Spec: corev1alpha1.InstanceSpec{
+		Components: map[string]corev1alpha1.ComponentSpec{
+			"engine": {Version: "18"},
+		},
+	}}
+	current := old.DeepCopy()
+	current.Spec.Components["engine"] = corev1alpha1.ComponentSpec{Version: "17"}
+
+	result := New().Validate(controller.ValidationInput{Instance: current, Old: old})
+	require.Len(t, result.Errors, 1)
+	assert.Equal(t, "spec.components[engine].version", result.Errors[0].Field)
+
+	current.Spec.Components["engine"] = corev1alpha1.ComponentSpec{Version: "19"}
+	old.Spec.Parameters = &runtime.RawExtension{Raw: []byte(`{"replicaOf":"orders"}`)}
+	current.Spec.Parameters = &runtime.RawExtension{Raw: []byte(`{"replicaOf":"orders"}`)}
+	result = New().Validate(controller.ValidationInput{Instance: current, Old: old})
+	require.Len(t, result.Errors, 1)
+	assert.Equal(t, "spec.components[engine].version", result.Errors[0].Field)
+}
+
+func TestValidateMoveParameters(t *testing.T) {
+	t.Parallel()
+
+	instance := &corev1alpha1.Instance{Spec: corev1alpha1.InstanceSpec{
+		Components: map[string]corev1alpha1.ComponentSpec{
+			"engine": {Version: "18"},
+		},
+		Parameters: &runtime.RawExtension{Raw: []byte(`{"rehearseMove":"18@again"}`)},
+	}}
+
+	result := New().Validate(controller.ValidationInput{Instance: instance})
+	require.Len(t, result.Errors, 1)
+	assert.Equal(t, "spec.parameters.rehearseMove", result.Errors[0].Field)
+
+	instance.Spec.Parameters = &runtime.RawExtension{Raw: []byte(`{"replicaOf":"orders","moveBack":"back-1"}`)}
+	result = New().Validate(controller.ValidationInput{Instance: instance})
+	require.Len(t, result.Errors, 1)
+	assert.Equal(t, "spec.parameters.moveBack", result.Errors[0].Field)
+
+	instance.Spec.Parameters = &runtime.RawExtension{Raw: []byte(`{"rehearseMove":"19@trial-1"}`)}
+	result = New().Validate(controller.ValidationInput{Instance: instance})
+	assert.Empty(t, result.Errors)
 }
 
 func TestValidateRejectsCreationSourceTransition(t *testing.T) {

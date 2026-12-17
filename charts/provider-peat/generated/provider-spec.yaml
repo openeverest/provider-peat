@@ -34,11 +34,37 @@ spec:
         idleAfter:
           pattern: ^[0-9]+(s|m|h|d)$
           type: string
+        keepOldFor:
+          description: |-
+            KeepOldFor controls how long PEAT keeps the old stopped copy after a
+            successful PostgreSQL major version move.
+          pattern: ^[0-9]+(s|m|h|d)$
+          type: string
+        moveBack:
+          maxLength: 253
+          minLength: 1
+          type: string
+        moveVerify:
+          enum:
+            - counts
+            - full
+          type: string
         parent:
           maxLength: 253
           minLength: 1
           type: string
+        rehearseMove:
+          description: |-
+            RehearseMove asks PEAT to copy and compare a newer PostgreSQL version
+            without switching. Its format is <version> or <version>@<unique-token>.
+          maxLength: 253
+          pattern: ^[0-9]+(@.+)?$
+          type: string
         replicaOf:
+          maxLength: 253
+          minLength: 1
+          type: string
+        retryMove:
           maxLength: 253
           minLength: 1
           type: string
@@ -138,6 +164,48 @@ spec:
                   valuePath: name
               path: spec.version
               uiType: select
+            versionMove:
+              components:
+                keepOldFor:
+                  fieldParams:
+                    helperText: How long PEAT keeps the stopped old PostgreSQL copy after a successful move.
+                    label: Keep old version for
+                    placeholder: 30d
+                  path: spec.parameters.keepOldFor
+                  uiType: text
+                moveBack:
+                  fieldParams:
+                    helperText: Return to the retained old copy when PEAT allows it.
+                    label: Move back token
+                    placeholder: Optional unique token
+                  path: spec.parameters.moveBack
+                  uiType: text
+                moveVerify:
+                  fieldParams:
+                    label: Move verification
+                    options:
+                      - label: Counts
+                        value: counts
+                      - label: Full row comparison
+                        value: full
+                  path: spec.parameters.moveVerify
+                  uiType: select
+                rehearseMove:
+                  fieldParams:
+                    helperText: Copy and compare without switching. Change the token to ask again.
+                    label: Rehearse move
+                    placeholder: 19@unique-token
+                  path: spec.parameters.rehearseMove
+                  uiType: text
+                retryMove:
+                  fieldParams:
+                    helperText: Retry a failed real move after fixing its cause.
+                    label: Retry move token
+                    placeholder: Optional unique token
+                  path: spec.parameters.retryMove
+                  uiType: text
+              groupType: line
+              uiType: group
           description: Configure the PEAT database and its compute lifecycle.
           label: Basic information
   versions:

@@ -65,6 +65,48 @@ ui:
             label: Stop request token
             placeholder: Optional unique token
             helperText: Change this value to ask PEAT to stop again. The next client connection wakes it.
+        versionMove:
+          uiType: group
+          groupType: line
+          components:
+            keepOldFor:
+              uiType: text
+              path: spec.parameters.keepOldFor
+              fieldParams:
+                label: Keep old version for
+                placeholder: 30d
+                helperText: How long PEAT keeps the stopped old PostgreSQL copy after a successful move.
+            moveVerify:
+              uiType: select
+              path: spec.parameters.moveVerify
+              fieldParams:
+                label: Move verification
+                options:
+                  - label: Counts
+                    value: counts
+                  - label: Full row comparison
+                    value: full
+            rehearseMove:
+              uiType: text
+              path: spec.parameters.rehearseMove
+              fieldParams:
+                label: Rehearse move
+                placeholder: 19@unique-token
+                helperText: Copy and compare without switching. Change the token to ask again.
+            retryMove:
+              uiType: text
+              path: spec.parameters.retryMove
+              fieldParams:
+                label: Retry move token
+                placeholder: Optional unique token
+                helperText: Retry a failed real move after fixing its cause.
+            moveBack:
+              uiType: text
+              path: spec.parameters.moveBack
+              fieldParams:
+                label: Move back token
+                placeholder: Optional unique token
+                helperText: Return to the retained old copy when PEAT allows it.
         memory:
           uiType: group
           groupType: line

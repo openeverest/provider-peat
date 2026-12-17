@@ -157,6 +157,28 @@ func newDatabase(
 	if parameters.Stop != "" {
 		spec["requests"] = map[string]any{"stop": parameters.Stop}
 	}
+	if parameters.KeepOldFor != "" {
+		spec["keepOldFor"] = parameters.KeepOldFor
+	}
+	if parameters.MoveVerify != "" {
+		spec["moveVerify"] = parameters.MoveVerify
+	}
+	requests, _ := spec["requests"].(map[string]any)
+	if requests == nil {
+		requests = map[string]any{}
+	}
+	if parameters.RehearseMove != "" {
+		requests["rehearseMove"] = parameters.RehearseMove
+	}
+	if parameters.RetryMove != "" {
+		requests["retryMove"] = parameters.RetryMove
+	}
+	if parameters.MoveBack != "" {
+		requests["moveBack"] = parameters.MoveBack
+	}
+	if len(requests) != 0 {
+		spec["requests"] = requests
+	}
 	if engine.Resources != nil {
 		memory := make(map[string]any, 2)
 		if request, ok := engine.Resources.Requests[corev1.ResourceMemory]; ok {
@@ -318,6 +340,21 @@ func readyWithPeatStatus(details controller.ConnectionDetails, status peatDataba
 	if status.Resize != "" {
 		details.AdditionalProperties["resize"] = status.Resize
 	}
+	if status.Move.From != 0 {
+		details.AdditionalProperties["move.from"] = strconv.FormatInt(status.Move.From, 10)
+	}
+	if status.Move.To != 0 {
+		details.AdditionalProperties["move.to"] = strconv.FormatInt(status.Move.To, 10)
+	}
+	if status.Move.State != "" {
+		details.AdditionalProperties["move.state"] = status.Move.State
+	}
+	if status.Move.Verify != "" {
+		details.AdditionalProperties["move.verify"] = status.Move.Verify
+	}
+	if status.Move.Rehearsal != nil {
+		details.AdditionalProperties["move.rehearsal"] = strconv.FormatBool(*status.Move.Rehearsal)
+	}
 	if status.Mode != "" {
 		details.AdditionalProperties["mode"] = status.Mode
 		details.AdditionalProperties["readOnly"] = strconv.FormatBool(status.Mode == "replica")
@@ -341,7 +378,31 @@ func readyWithPeatStatus(details controller.ConnectionDetails, status peatDataba
 			status.Resize,
 		)
 	}
+	if moveInProgress(status.Move.State) {
+		message := statusMessage(status.Move.Message, "PEAT is moving the database")
+		out = out.WithOperation(
+			corev1alpha1.ConditionUpgrading,
+			"PeatMove",
+			message,
+		)
+	}
+	if status.Move.State == "failed" || status.Move.State == "refused" {
+		message := statusMessage(status.Move.Message, "PEAT PostgreSQL move failed")
+		out = out.WithProblem("PeatMoveFailed", message)
+	}
+	if status.Move.BackRefused != "" {
+		out = out.WithProblem("PeatMoveBackRefused", status.Move.BackRefused)
+	}
 	return out
+}
+
+func moveInProgress(state string) bool {
+	switch state {
+	case "", "done", "failed", "refused", "back":
+		return false
+	default:
+		return true
+	}
 }
 
 func desiredReplicas(awake *bool) int32 {
@@ -409,8 +470,13 @@ type peatMemoryStatus struct {
 }
 
 type peatMoveStatus struct {
-	State   string
-	Message string
+	State       string
+	Message     string
+	From        int64
+	To          int64
+	Verify      string
+	Rehearsal   *bool
+	BackRefused string
 }
 
 func readDatabaseStatus(db *unstructured.Unstructured) (peatDatabaseStatus, error) {
@@ -468,6 +534,21 @@ func readDatabaseStatus(db *unstructured.Unstructured) (peatDatabaseStatus, erro
 	}
 	if status.Move.Message, _, err = unstructured.NestedString(db.Object, "status", "move", "message"); err != nil {
 		return status, fmt.Errorf("read PEAT Database status.move.message: %w", err)
+	}
+	if status.Move.From, _, err = unstructured.NestedInt64(db.Object, "status", "move", "from"); err != nil {
+		return status, fmt.Errorf("read PEAT Database status.move.from: %w", err)
+	}
+	if status.Move.To, _, err = unstructured.NestedInt64(db.Object, "status", "move", "to"); err != nil {
+		return status, fmt.Errorf("read PEAT Database status.move.to: %w", err)
+	}
+	if status.Move.Verify, _, err = unstructured.NestedString(db.Object, "status", "move", "verify"); err != nil {
+		return status, fmt.Errorf("read PEAT Database status.move.verify: %w", err)
+	}
+	if status.Move.Rehearsal, _, err = nestedBoolPointer(db.Object, "status", "move", "rehearsal"); err != nil {
+		return status, fmt.Errorf("read PEAT Database status.move.rehearsal: %w", err)
+	}
+	if status.Move.BackRefused, _, err = unstructured.NestedString(db.Object, "status", "move", "backRefused"); err != nil {
+		return status, fmt.Errorf("read PEAT Database status.move.backRefused: %w", err)
 	}
 	if status.AnsweredStop, _, err = unstructured.NestedString(
 		db.Object,
