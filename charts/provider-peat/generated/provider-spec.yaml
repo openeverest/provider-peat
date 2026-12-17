@@ -23,7 +23,8 @@ spec:
         optional PEAT timestamp or log position at which to branch. IdleAfter
         overrides the Platform's compute idle timeout for this Database. Closed
         keeps the database asleep and unavailable. Stop is a one-shot request token;
-        a new value asks PEAT to stop again.
+        a new value asks PEAT to stop again. ReplicaOf creates a read replica from
+        the named same-namespace primary.
       properties:
         at:
           minLength: 1
@@ -34,6 +35,10 @@ spec:
           pattern: ^[0-9]+(s|m|h|d)$
           type: string
         parent:
+          maxLength: 253
+          minLength: 1
+          type: string
+        replicaOf:
           maxLength: 253
           minLength: 1
           type: string
@@ -60,6 +65,31 @@ spec:
                 label: Closed
               path: spec.parameters.closed
               uiType: toggle
+            creationSource:
+              components:
+                at:
+                  fieldParams:
+                    helperText: Requires a branch/restore parent.
+                    label: Restore point
+                    placeholder: RFC 3339 time or log position
+                  path: spec.parameters.at
+                  uiType: text
+                parent:
+                  fieldParams:
+                    helperText: Leave replica source empty. Used alone for a branch and with a restore point for point-in-time recovery.
+                    label: Branch/restore parent
+                    placeholder: Optional same-namespace Instance
+                  path: spec.parameters.parent
+                  uiType: text
+                replicaOf:
+                  fieldParams:
+                    helperText: Creates a read-only replica. Do not combine with a branch/restore parent.
+                    label: Replica primary
+                    placeholder: Optional same-namespace primary Instance
+                  path: spec.parameters.replicaOf
+                  uiType: text
+              groupType: line
+              uiType: group
             idleAfter:
               fieldParams:
                 helperText: A duration such as 30m, 1h or 1d. Leave empty to use the Platform setting.
@@ -108,7 +138,7 @@ spec:
                   valuePath: name
               path: spec.version
               uiType: select
-          description: Choose the PostgreSQL version for this PEAT database.
+          description: Configure the PEAT database and its compute lifecycle.
           label: Basic information
   versions:
     - components:

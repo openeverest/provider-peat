@@ -145,6 +145,9 @@ func newDatabase(
 	if parameters.At != "" {
 		spec["at"] = parameters.At
 	}
+	if parameters.ReplicaOf != "" {
+		spec["replicaOf"] = parameters.ReplicaOf
+	}
 	if parameters.IdleAfter != "" {
 		spec["idleAfter"] = parameters.IdleAfter
 	}
@@ -291,6 +294,9 @@ func (p *Provider) readyStatus(c *controller.Context, status peatDatabaseStatus)
 	if status.AnsweredStop != "" {
 		details.AdditionalProperties["stop.answered"] = status.AnsweredStop
 	}
+	if parameters.ReplicaOf != "" {
+		details.AdditionalProperties["replicaOf"] = parameters.ReplicaOf
+	}
 
 	return readyWithPeatStatus(details, status), nil
 }
@@ -311,6 +317,13 @@ func readyWithPeatStatus(details controller.ConnectionDetails, status peatDataba
 	}
 	if status.Resize != "" {
 		details.AdditionalProperties["resize"] = status.Resize
+	}
+	if status.Mode != "" {
+		details.AdditionalProperties["mode"] = status.Mode
+		details.AdditionalProperties["readOnly"] = strconv.FormatBool(status.Mode == "replica")
+	}
+	if status.Mode == "replica" && status.RecordParent != "" {
+		details.AdditionalProperties["replicaOf"] = status.RecordParent
 	}
 
 	message := status.Message
@@ -386,6 +399,8 @@ type peatDatabaseStatus struct {
 	Move               peatMoveStatus
 	AnsweredStop       string
 	Stopping           string
+	Mode               string
+	RecordParent       string
 }
 
 type peatMemoryStatus struct {
@@ -464,6 +479,17 @@ func readDatabaseStatus(db *unstructured.Unstructured) (peatDatabaseStatus, erro
 	}
 	if status.Stopping, _, err = unstructured.NestedString(db.Object, "status", "stopping"); err != nil {
 		return status, fmt.Errorf("read PEAT Database status.stopping: %w", err)
+	}
+	if status.Mode, _, err = unstructured.NestedString(db.Object, "status", "record", "mode"); err != nil {
+		return status, fmt.Errorf("read PEAT Database status.record.mode: %w", err)
+	}
+	if status.RecordParent, _, err = unstructured.NestedString(
+		db.Object,
+		"status",
+		"record",
+		"parent",
+	); err != nil {
+		return status, fmt.Errorf("read PEAT Database status.record.parent: %w", err)
 	}
 	return status, nil
 }

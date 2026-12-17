@@ -69,6 +69,23 @@ func TestNewDatabaseBranch(t *testing.T) {
 	assert.Equal(t, "2026-12-09T13:00:00Z", at)
 }
 
+func TestNewDatabaseReplica(t *testing.T) {
+	t.Parallel()
+
+	db, err := newDatabase("orders-ro", "shop", corev1alpha1.ComponentSpec{
+		Version: "19",
+	}, definition.Parameters{ReplicaOf: "orders"})
+	require.NoError(t, err)
+
+	replicaOf, found, err := unstructured.NestedString(db.Object, "spec", "replicaOf")
+	require.NoError(t, err)
+	require.True(t, found)
+	assert.Equal(t, "orders", replicaOf)
+	_, found, err = unstructured.NestedString(db.Object, "spec", "parent")
+	require.NoError(t, err)
+	assert.False(t, found)
+}
+
 func TestNewDatabaseComputePolicy(t *testing.T) {
 	t.Parallel()
 
@@ -115,12 +132,13 @@ func TestReadParameters(t *testing.T) {
 	t.Parallel()
 
 	parameters, err := readParameters(&runtime.RawExtension{
-		Raw: []byte(`{"parent":"orders","at":"0/16B6C50","idleAfter":"5m","closed":true,"stop":"maintenance-1"}`),
+		Raw: []byte(`{"parent":"orders","at":"0/16B6C50","replicaOf":"orders-primary","idleAfter":"5m","closed":true,"stop":"maintenance-1"}`),
 	})
 	require.NoError(t, err)
 	assert.Equal(t, definition.Parameters{
 		Parent:    "orders",
 		At:        "0/16B6C50",
+		ReplicaOf: "orders-primary",
 		IdleAfter: "5m",
 		Closed:    true,
 		Stop:      "maintenance-1",
@@ -143,7 +161,11 @@ func TestReadDatabaseStatus(t *testing.T) {
 				"request": "512Mi",
 				"limit":   "1Gi",
 			},
-			"resize":   "waiting for room on a machine",
+			"resize": "waiting for room on a machine",
+			"record": map[string]any{
+				"mode":   "replica",
+				"parent": "orders",
+			},
 			"stopping": "2026-12-16T17:00:00Z",
 			"answered": map[string]any{
 				"stop": "maintenance-1",
@@ -176,6 +198,8 @@ func TestReadDatabaseStatus(t *testing.T) {
 		},
 		AnsweredStop: "maintenance-1",
 		Stopping:     "2026-12-16T17:00:00Z",
+		Mode:         "replica",
+		RecordParent: "orders",
 	}, status)
 }
 
@@ -194,7 +218,9 @@ func TestReadyWithPeatStatus(t *testing.T) {
 			Request: "512Mi",
 			Limit:   "1Gi",
 		},
-		Resize: "waiting for room on a machine",
+		Resize:       "waiting for room on a machine",
+		Mode:         "replica",
+		RecordParent: "orders",
 	})
 
 	assert.True(t, status.Converged)
@@ -211,6 +237,9 @@ func TestReadyWithPeatStatus(t *testing.T) {
 	assert.Equal(t, "19", status.ConnectionDetails.AdditionalProperties["pgVersion"])
 	assert.Equal(t, "512Mi", status.ConnectionDetails.AdditionalProperties["memory.request"])
 	assert.Equal(t, "1Gi", status.ConnectionDetails.AdditionalProperties["memory.limit"])
+	assert.Equal(t, "replica", status.ConnectionDetails.AdditionalProperties["mode"])
+	assert.Equal(t, "true", status.ConnectionDetails.AdditionalProperties["readOnly"])
+	assert.Equal(t, "orders", status.ConnectionDetails.AdditionalProperties["replicaOf"])
 }
 
 func TestConnectionObjectRequests(t *testing.T) {

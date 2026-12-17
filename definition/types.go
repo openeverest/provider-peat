@@ -9,7 +9,8 @@ package definition
 // optional PEAT timestamp or log position at which to branch. IdleAfter
 // overrides the Platform's compute idle timeout for this Database. Closed
 // keeps the database asleep and unavailable. Stop is a one-shot request token;
-// a new value asks PEAT to stop again.
+// a new value asks PEAT to stop again. ReplicaOf creates a read replica from
+// the named same-namespace primary.
 type Parameters struct {
 	// +kubebuilder:validation:MinLength=1
 	// +kubebuilder:validation:MaxLength=253
@@ -19,6 +20,11 @@ type Parameters struct {
 	// +kubebuilder:validation:MinLength=1
 	// +optional
 	At string `json:"at,omitempty"`
+
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	// +optional
+	ReplicaOf string `json:"replicaOf,omitempty"`
 
 	// +kubebuilder:validation:Pattern=`^[0-9]+(s|m|h|d)$`
 	// +optional

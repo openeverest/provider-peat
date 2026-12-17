@@ -47,6 +47,47 @@ func (p *Provider) Validate(in controller.ValidationInput) controller.Validation
 			"cannot branch from itself",
 		))
 	}
+	if parameters.ReplicaOf != "" && parameters.ReplicaOf == in.Instance.Name {
+		errs = append(errs, field.Invalid(
+			field.NewPath("spec", "parameters", "replicaOf"),
+			parameters.ReplicaOf,
+			"cannot replicate itself",
+		))
+	}
+	if parameters.ReplicaOf != "" && (parameters.Parent != "" || parameters.At != "") {
+		errs = append(errs, field.Invalid(
+			field.NewPath("spec", "parameters", "replicaOf"),
+			parameters.ReplicaOf,
+			"cannot be combined with branch or restore parameters",
+		))
+	}
+	if in.Old != nil {
+		oldParameters, oldErr := readParameters(in.Old.Spec.Parameters)
+		if oldErr == nil {
+			parameterPath := field.NewPath("spec", "parameters")
+			if oldParameters.Parent != parameters.Parent {
+				errs = append(errs, field.Invalid(
+					parameterPath.Child("parent"),
+					parameters.Parent,
+					"cannot change after the PEAT Database is created",
+				))
+			}
+			if oldParameters.At != parameters.At {
+				errs = append(errs, field.Invalid(
+					parameterPath.Child("at"),
+					parameters.At,
+					"cannot change after the PEAT Database is created",
+				))
+			}
+			if oldParameters.ReplicaOf != parameters.ReplicaOf {
+				errs = append(errs, field.Invalid(
+					parameterPath.Child("replicaOf"),
+					parameters.ReplicaOf,
+					"cannot change after the PEAT Database is created",
+				))
+			}
+		}
+	}
 	engine, ok := in.Instance.Spec.Components[common.ComponentEngine]
 	if ok {
 		errs = append(errs, validateEngineMemory(

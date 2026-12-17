@@ -39,6 +39,7 @@ The chart installs the provider only. It does not install PEAT, create a
 | `spec.components.engine.resources.limits.memory` | Optional PEAT compute memory limit; it must not be lower than the request. |
 | `spec.parameters.parent` | Optional same-namespace OpenEverest/PEAT Database name from which to create a branch or point-in-time copy. The value is immutable in PEAT after creation. |
 | `spec.parameters.at` | Optional PEAT timestamp or log position. Requires `parent`. The syntax is delegated to the pinned PEAT release. |
+| `spec.parameters.replicaOf` | Optional same-namespace primary Instance to replicate. A replica is read-only and cannot be combined with `parent` or `at`. |
 | `spec.parameters.idleAfter` | Optional per-Database idle duration overriding the PEAT Platform default. Uses PEAT's `s`, `m`, `h`, or `d` duration format. |
 | `spec.parameters.closed` | Optional durable state. `true` closes the PEAT Database and refuses new connections; `false` or omission reopens it. |
 | `spec.parameters.stop` | Optional one-shot request token. A changed token asks PEAT to stop the compute; keeping the token does not stop a later wake. |
@@ -55,6 +56,7 @@ spec:
   pgVersion: <18 or 19>
   parent: <optional parent>
   at: <optional timestamp or log position>
+  replicaOf: <optional primary name>
   idleAfter: <optional duration>
   closed: true # only when requested
   requests:
@@ -117,6 +119,9 @@ Admission and pre-sync validation guarantee:
 - `engine.type` is the provider-defined PostgreSQL type;
 - the selected component and bundle versions are in the provider catalog;
 - `at` has a `parent`;
+- `replicaOf` is not combined with `parent` or `at`;
+- `replicaOf` cannot name the Instance itself and creation-source fields are
+  immutable after creation;
 - an Instance cannot branch from itself.
 - memory requests and limits are positive; a limit is not below its request.
 
@@ -195,7 +200,7 @@ the combined OpenEverest, PEAT, and Kubernetes matrix.
 - PEAT Platform creation or adoption;
 - S3 bucket and credential management;
 - node labels, PEAT storage class selection, and disk encryption;
-- replicas, CPU resources, storage sizing, service exposure, or custom images;
+- CPU resources, storage sizing, service exposure, or custom images;
 - backup schedules, Backup/Restore CRs, and recovery-window reporting;
 - in-place restore;
 - OpenEverest monitoring integrations;

@@ -8,7 +8,7 @@ ui:
   sections:
     basicInfo:
       label: Basic information
-      description: Choose the PostgreSQL version for this PEAT database.
+      description: Configure the PEAT database and its compute lifecycle.
       components:
         version:
           uiType: select
@@ -19,6 +19,31 @@ ui:
             optionsPathConfig:
               labelPath: name
               valuePath: name
+        creationSource:
+          uiType: group
+          groupType: line
+          components:
+            parent:
+              uiType: text
+              path: spec.parameters.parent
+              fieldParams:
+                label: Branch/restore parent
+                placeholder: Optional same-namespace Instance
+                helperText: Leave replica source empty. Used alone for a branch and with a restore point for point-in-time recovery.
+            at:
+              uiType: text
+              path: spec.parameters.at
+              fieldParams:
+                label: Restore point
+                placeholder: RFC 3339 time or log position
+                helperText: Requires a branch/restore parent.
+            replicaOf:
+              uiType: text
+              path: spec.parameters.replicaOf
+              fieldParams:
+                label: Replica primary
+                placeholder: Optional same-namespace primary Instance
+                helperText: Creates a read-only replica. Do not combine with a branch/restore parent.
         idleAfter:
           uiType: text
           path: spec.parameters.idleAfter
