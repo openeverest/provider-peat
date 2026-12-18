@@ -50,6 +50,11 @@ defined in the [provider contract](PROVIDER_CONTRACT.md). Keep that contract in
 mind before adding fields that PEAT already supports: a field is not supported
 by this provider until it is both reconciled and reflected in status.
 
+Encryption at rest is an infrastructure prerequisite, not a PEAT provider
+feature. [The encryption contract](ENCRYPTION_AT_REST.md) defines the required
+S3, node-disk and Kubernetes Secret posture and the fail-closed qualification
+commands. PEAT does not claim transparent encryption or KMS management.
+
 PEAT already has continuous history and point-in-time branches. The intended
 OpenEverest recovery model—and the API gaps that block its implementation—are
 defined in [RECOVERY_DESIGN.md](RECOVERY_DESIGN.md).

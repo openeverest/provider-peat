@@ -21,6 +21,11 @@ validates it, and reports its outcome in status.
 | Monitoring collection and alert destination | OpenEverest monitoring integration or cluster administrator |
 | Kubernetes node health and underlying disk monitoring | Cluster administrator |
 
+Encryption at rest is an external qualification requirement, not a PEAT
+capability or a provider parameter. The supported component matrix, key
+rotation ownership and fail-closed evidence commands are in
+[`ENCRYPTION_AT_REST.md`](ENCRYPTION_AT_REST.md).
+
 The chart installs the provider only. It does not install PEAT, create a
 `Platform`, configure S3, label PEAT nodes, or provision a monitoring backend.
 
