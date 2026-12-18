@@ -12,6 +12,7 @@ import (
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
 
+	"github.com/openeverest/provider-peat/definition"
 	"github.com/openeverest/provider-peat/internal/common"
 )
 
@@ -130,6 +131,11 @@ func (p *Provider) Validate(in controller.ValidationInput) controller.Validation
 		parameters.AutoscaleMin,
 		parameters.AutoscaleMax,
 	)...)
+	errs = append(errs, validateRepoint(
+		field.NewPath("spec", "parameters"),
+		in.Instance,
+		parameters,
+	)...)
 	if parameters.RehearseMove != "" {
 		target, err := rehearsalTarget(parameters.RehearseMove)
 		current, hasCurrent := instancePostgresVersion(in.Instance)
@@ -167,6 +173,58 @@ func (p *Provider) Validate(in controller.ValidationInput) controller.Validation
 		Errors:   errs,
 		Warnings: ignoredFieldWarnings(in.Instance),
 	}
+}
+
+func validateRepoint(path *field.Path, instance *corev1alpha1.Instance, parameters definition.Parameters) field.ErrorList {
+	var errs field.ErrorList
+	if parameters.Reset != "" && parameters.Restore != nil {
+		errs = append(errs, field.Invalid(
+			path.Child("restore"),
+			parameters.Restore,
+			"cannot be combined with reset in one request",
+		))
+	}
+	if parameters.Reset != "" {
+		if parameters.Parent == "" {
+			errs = append(errs, field.Invalid(
+				path.Child("reset"),
+				parameters.Reset,
+				"PEAT can reset only a branch that has a parent",
+			))
+		}
+		if parameters.ReplicaOf != "" {
+			errs = append(errs, field.Invalid(
+				path.Child("reset"),
+				parameters.Reset,
+				"PEAT replicas cannot be reset in place",
+			))
+		}
+	}
+	if parameters.Restore == nil {
+		return errs
+	}
+	restorePath := path.Child("restore")
+	if parameters.ReplicaOf != "" {
+		errs = append(errs, field.Invalid(
+			restorePath,
+			parameters.Restore,
+			"PEAT replicas cannot be restored in place",
+		))
+	}
+	if parameters.Restore.Source == instance.Name && parameters.Restore.At == "" {
+		errs = append(errs, field.Required(
+			restorePath.Child("at"),
+			"required when restoring this database from its own history",
+		))
+	}
+	if parameters.Restore.PreserveAs == instance.Name {
+		errs = append(errs, field.Invalid(
+			restorePath.Child("preserveAs"),
+			parameters.Restore.PreserveAs,
+			"cannot preserve the replaced state under the database's own name",
+		))
+	}
+	return errs
 }
 
 func instancePostgresVersion(instance *corev1alpha1.Instance) (int, bool) {

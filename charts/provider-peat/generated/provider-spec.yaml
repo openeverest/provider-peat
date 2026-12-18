@@ -74,6 +74,40 @@ spec:
           maxLength: 253
           minLength: 1
           type: string
+        reset:
+          description: |-
+            Reset asks PEAT to put a child Database back to its parent's current
+            head. The value is an idempotent request token.
+          maxLength: 253
+          minLength: 1
+          type: string
+        restore:
+          description: Restore asks PEAT to replace the existing Database's state in place.
+          properties:
+            at:
+              description: At is required when Source is this Instance.
+              minLength: 1
+              type: string
+            id:
+              maxLength: 253
+              minLength: 1
+              type: string
+            preserveAs:
+              description: PreserveAs keeps the state being replaced under this Database name.
+              maxLength: 253
+              minLength: 1
+              type: string
+            source:
+              description: |-
+                Source is this Instance or a Database preserved by one of its earlier
+                in-place restores.
+              maxLength: 253
+              minLength: 1
+              type: string
+          required:
+            - id
+            - source
+          type: object
         retryMove:
           maxLength: 253
           minLength: 1

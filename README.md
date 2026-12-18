@@ -27,6 +27,8 @@ configuration.
 - Explicit and automatic warm compute rollover controls with acknowledged
   progress and switch-gap facts.
 - Optional PEAT memory autoscaling bounds and applied memory-step status.
+- In-place child reset and self-history restore request/status support for
+  destructive operations driven by the OpenEverest branching integration.
 - Optional transaction-pooled connections through PEAT PgBouncer, with direct
   and pooled endpoints both published when enabled.
 - PEAT lifecycle status (`Creating`, `Ready`, `Closed`, `Moving`, `Failed`),
@@ -37,8 +39,9 @@ configuration.
   ConfigMap.
 - Owner-reference cleanup when an `Instance` is deleted.
 
-It does not expose CPU sizing, storage sizing, backups, restore,
-monitoring. Branching is available through the
+It does not expose CPU sizing, storage sizing, backups or monitoring.
+In-place restore is a destructive action rather than a Backup/DataSource
+default. Branching is available through the
 provider's instance-wide `parent` and optional `at` parameters for integration
 with the OpenEverest branching plugin. Replication uses `replicaOf`.
 

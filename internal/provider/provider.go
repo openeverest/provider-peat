@@ -180,6 +180,22 @@ func newDatabase(
 	if parameters.Rollover != "" {
 		requests["rollover"] = parameters.Rollover
 	}
+	if parameters.Reset != "" {
+		requests["reset"] = parameters.Reset
+	}
+	if parameters.Restore != nil {
+		restore := map[string]any{
+			"id":     parameters.Restore.ID,
+			"source": parameters.Restore.Source,
+		}
+		if parameters.Restore.At != "" {
+			restore["at"] = parameters.Restore.At
+		}
+		if parameters.Restore.PreserveAs != "" {
+			restore["preserveAs"] = parameters.Restore.PreserveAs
+		}
+		requests["restore"] = restore
+	}
 	if len(requests) != 0 {
 		spec["requests"] = requests
 	}
@@ -277,6 +293,14 @@ func (p *Provider) Status(c *controller.Context) (controller.Status, error) {
 				message,
 			).
 			WithDesiredReplicas(common.ComponentEngine, 1), nil
+	case "Resetting", "Restoring":
+		message := statusMessage(
+			peatStatus.Repoint.Message,
+			statusMessage(peatStatus.Message, "PEAT is replacing the database timeline"),
+		)
+		return controller.Progressing(message).
+			WithOperation(corev1alpha1.ConditionUpgrading, "PeatRepoint", message).
+			WithDesiredReplicas(common.ComponentEngine, 1), nil
 	case "Deleting":
 		return controller.Progressing(statusMessage(peatStatus.Message, "PEAT is deleting the database")).
 			WithDesiredReplicas(common.ComponentEngine, 0), nil
@@ -296,6 +320,9 @@ func (p *Provider) readyStatus(c *controller.Context, status peatDatabaseStatus)
 		return pending, nil
 	}
 	if pending, ok := rolloverProgressStatus(parameters.Rollover, status); ok {
+		return pending, nil
+	}
+	if pending, ok := repointProgressStatus(parameters, status); ok {
 		return pending, nil
 	}
 
@@ -344,6 +371,25 @@ func (p *Provider) readyStatus(c *controller.Context, status peatDatabaseStatus)
 	if status.AnsweredRollover != "" {
 		details.AdditionalProperties["rollover.answered"] = status.AnsweredRollover
 	}
+	if parameters.Reset != "" {
+		details.AdditionalProperties["reset.requested"] = parameters.Reset
+	}
+	if status.AnsweredReset != "" {
+		details.AdditionalProperties["reset.answered"] = status.AnsweredReset
+	}
+	if parameters.Restore != nil {
+		details.AdditionalProperties["restore.requested"] = parameters.Restore.ID
+		details.AdditionalProperties["restore.source"] = parameters.Restore.Source
+		if parameters.Restore.At != "" {
+			details.AdditionalProperties["restore.at"] = parameters.Restore.At
+		}
+		if parameters.Restore.PreserveAs != "" {
+			details.AdditionalProperties["restore.preserveAs"] = parameters.Restore.PreserveAs
+		}
+	}
+	if status.AnsweredRestore != "" {
+		details.AdditionalProperties["restore.answered"] = status.AnsweredRestore
+	}
 	if parameters.ReplicaOf != "" {
 		details.AdditionalProperties["replicaOf"] = parameters.ReplicaOf
 	}
@@ -383,6 +429,7 @@ func readyWithPeatStatus(details controller.ConnectionDetails, status peatDataba
 		details.AdditionalProperties["scaled"] = status.Scaled
 	}
 	addStepStatusFacts(details.AdditionalProperties, status.Step)
+	addRepointStatusFacts(details.AdditionalProperties, status.Repoint)
 	if status.Move.From != 0 {
 		details.AdditionalProperties["move.from"] = strconv.FormatInt(status.Move.From, 10)
 	}
@@ -467,6 +514,19 @@ func readyWithPeatStatus(details controller.ConnectionDetails, status peatDataba
 			statusMessage(status.Rollover.Message, "PEAT compute rollover failed"),
 		)
 	}
+	if repointInProgress(status.Repoint.State) {
+		out = out.WithOperation(
+			corev1alpha1.ConditionUpgrading,
+			"PeatRepoint",
+			statusMessage(status.Repoint.Message, "PEAT is replacing the database timeline"),
+		)
+	}
+	if status.Repoint.State == "refused" || status.Repoint.State == "recoverable-failure" {
+		out = out.WithProblem(
+			"PeatRepointFailed",
+			statusMessage(status.Repoint.Message, "PEAT in-place reset or restore failed"),
+		)
+	}
 	return out
 }
 
@@ -486,6 +546,10 @@ func rolloverInProgress(state string) bool {
 	default:
 		return false
 	}
+}
+
+func repointInProgress(state string) bool {
+	return state == "preparing" || state == "switching"
 }
 
 func desiredReplicas(awake *bool) int32 {
@@ -515,6 +579,21 @@ func rolloverProgressStatus(requested string, status peatDatabaseStatus) (contro
 		).WithDesiredReplicas(common.ComponentEngine, desiredReplicas(status.Awake)), true
 	}
 	return controller.Status{}, false
+}
+
+func repointProgressStatus(parameters definition.Parameters, status peatDatabaseStatus) (controller.Status, bool) {
+	switch {
+	case parameters.Reset != "" && status.AnsweredReset != parameters.Reset:
+		return controller.Progressing(
+			fmt.Sprintf("waiting for PEAT reset request %q to be acknowledged", parameters.Reset),
+		).WithDesiredReplicas(common.ComponentEngine, desiredReplicas(status.Awake)), true
+	case parameters.Restore != nil && status.AnsweredRestore != parameters.Restore.ID:
+		return controller.Progressing(
+			fmt.Sprintf("waiting for PEAT restore request %q to be acknowledged", parameters.Restore.ID),
+		).WithDesiredReplicas(common.ComponentEngine, desiredReplicas(status.Awake)), true
+	default:
+		return controller.Status{}, false
+	}
 }
 
 func connectionDetailsFromSecret(secret *corev1.Secret) controller.ConnectionDetails {
@@ -560,7 +639,10 @@ type peatDatabaseStatus struct {
 	Move               peatMoveStatus
 	AnsweredStop       string
 	AnsweredRollover   string
+	AnsweredReset      string
+	AnsweredRestore    string
 	Rollover           peatRolloverStatus
+	Repoint            peatRepointStatus
 	Stopping           string
 	Mode               string
 	RecordParent       string
@@ -604,6 +686,19 @@ type peatRolloverStatus struct {
 	Message     string
 	GapMs       int64
 	SessionsCut int64
+}
+
+type peatRepointStatus struct {
+	Kind         string
+	Request      string
+	State        string
+	Source       string
+	At           string
+	FromTimeline string
+	ToTimeline   string
+	LSN          string
+	PreservedAs  string
+	Message      string
 }
 
 func readDatabaseStatus(db *unstructured.Unstructured) (peatDatabaseStatus, error) {
@@ -730,6 +825,22 @@ func readDatabaseStatus(db *unstructured.Unstructured) (peatDatabaseStatus, erro
 	); err != nil {
 		return status, fmt.Errorf("read PEAT Database status.answered.rollover: %w", err)
 	}
+	if status.AnsweredReset, _, err = unstructured.NestedString(
+		db.Object,
+		"status",
+		"answered",
+		"reset",
+	); err != nil {
+		return status, fmt.Errorf("read PEAT Database status.answered.reset: %w", err)
+	}
+	if status.AnsweredRestore, _, err = unstructured.NestedString(
+		db.Object,
+		"status",
+		"answered",
+		"restore",
+	); err != nil {
+		return status, fmt.Errorf("read PEAT Database status.answered.restore: %w", err)
+	}
 	for _, field := range []struct {
 		target *string
 		name   string
@@ -747,6 +858,30 @@ func readDatabaseStatus(db *unstructured.Unstructured) (peatDatabaseStatus, erro
 			field.name,
 		); err != nil {
 			return status, fmt.Errorf("read PEAT Database status.rollover.%s: %w", field.name, err)
+		}
+	}
+	for _, field := range []struct {
+		target *string
+		name   string
+	}{
+		{target: &status.Repoint.Kind, name: "kind"},
+		{target: &status.Repoint.Request, name: "request"},
+		{target: &status.Repoint.State, name: "state"},
+		{target: &status.Repoint.Source, name: "source"},
+		{target: &status.Repoint.At, name: "at"},
+		{target: &status.Repoint.FromTimeline, name: "fromTimeline"},
+		{target: &status.Repoint.ToTimeline, name: "toTimeline"},
+		{target: &status.Repoint.LSN, name: "lsn"},
+		{target: &status.Repoint.PreservedAs, name: "preservedAs"},
+		{target: &status.Repoint.Message, name: "message"},
+	} {
+		if *field.target, _, err = unstructured.NestedString(
+			db.Object,
+			"status",
+			"repoint",
+			field.name,
+		); err != nil {
+			return status, fmt.Errorf("read PEAT Database status.repoint.%s: %w", field.name, err)
 		}
 	}
 	if status.Rollover.GapMs, _, err = unstructured.NestedInt64(
@@ -812,6 +947,25 @@ func addStepStatusFacts(facts map[string]string, step peatStepStatus) {
 	}
 	if step.Cap != 0 {
 		facts["step.cap"] = strconv.FormatInt(step.Cap, 10)
+	}
+}
+
+func addRepointStatusFacts(facts map[string]string, repoint peatRepointStatus) {
+	for key, value := range map[string]string{
+		"kind":         repoint.Kind,
+		"request":      repoint.Request,
+		"state":        repoint.State,
+		"source":       repoint.Source,
+		"at":           repoint.At,
+		"fromTimeline": repoint.FromTimeline,
+		"toTimeline":   repoint.ToTimeline,
+		"lsn":          repoint.LSN,
+		"preservedAs":  repoint.PreservedAs,
+		"message":      repoint.Message,
+	} {
+		if value != "" {
+			facts["repoint."+key] = value
+		}
 	}
 }
 

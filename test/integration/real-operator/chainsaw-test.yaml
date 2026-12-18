@@ -643,11 +643,116 @@ spec:
                 -v ON_ERROR_STOP=1 -Atc 'select count(*) from roadmap_health')
               test "$count" = 1001
 
+    - name: reset-branch-in-place
+      try:
+        - apply:
+            file: 60-recovery-branch.yaml
+        - script:
+            content: |
+              set -eu
+              kubectl -n $NAMESPACE wait database/peat-reset-branch \
+                --for=jsonpath='{.status.phase}'=Ready \
+                --timeout=10m
+              kubectl -n $NAMESPACE wait instance/peat-reset-branch \
+                --for=jsonpath='{.status.phase}'=Provisioned \
+                --timeout=3m
+              count=$(kubectl -n $NAMESPACE exec pod/peat-client -- \
+                env PGHOST=peat-reset-branch.peat-db.svc psql \
+                -v ON_ERROR_STOP=1 -Atc 'select count(*) from roadmap_health')
+              test "$count" = 1001
+              kubectl -n $NAMESPACE exec pod/peat-client -- \
+                env PGHOST=peat-reset-branch.peat-db.svc psql \
+                -v ON_ERROR_STOP=1 -Atc 'insert into roadmap_health values (3000)'
+
+              kubectl -n $NAMESPACE patch instance peat-reset-branch \
+                --type=merge \
+                -p '{"spec":{"parameters":{"reset":"reset-1"}}}'
+              kubectl -n $NAMESPACE wait database/peat-reset-branch \
+                --for=jsonpath='{.status.answered.reset}'=reset-1 \
+                --timeout=3m
+              kubectl -n $NAMESPACE wait database/peat-reset-branch \
+                --for=jsonpath='{.status.repoint.state}'=done \
+                --timeout=10m
+              deadline=$(( $(date +%s) + 60 ))
+              while [ "$(kubectl -n $NAMESPACE get secret peat-reset-branch-conn \
+                -o jsonpath='{.data.repoint\.state}' 2>/dev/null | base64 -d)" != done ]; do
+                if [ "$(date +%s)" -ge "$deadline" ]; then
+                  echo "reset state was not published" >&2
+                  exit 1
+                fi
+                sleep 2
+              done
+              count=$(kubectl -n $NAMESPACE exec pod/peat-client -- \
+                env PGHOST=peat-reset-branch.peat-db.svc psql \
+                -v ON_ERROR_STOP=1 -Atc 'select count(*) from roadmap_health')
+              test "$count" = 1001
+
+    - name: restore-and-restore-back-in-place
+      try:
+        - script:
+            content: |
+              set -eu
+              kubectl -n $NAMESPACE exec pod/peat-client -- psql \
+                -v ON_ERROR_STOP=1 -Atc \
+                'create table restore_probe (id integer primary key); insert into restore_probe values (1)'
+              restore_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+              sleep 2
+              kubectl -n $NAMESPACE exec pod/peat-client -- psql \
+                -v ON_ERROR_STOP=1 -Atc 'insert into restore_probe values (2)'
+
+              patch=$(jq -cn --arg at "$restore_at" \
+                '{spec:{parameters:{restore:{id:"restore-1",source:"peat-real",at:$at,preserveAs:"peat-real-before"}}}}')
+              kubectl -n $NAMESPACE patch instance peat-real \
+                --type=merge -p "$patch"
+              kubectl -n $NAMESPACE wait database/peat-real \
+                --for=jsonpath='{.status.answered.restore}'=restore-1 \
+                --timeout=3m
+              kubectl -n $NAMESPACE wait database/peat-real \
+                --for=jsonpath='{.status.repoint.request}'=restore-1 \
+                --timeout=10m
+              kubectl -n $NAMESPACE wait database/peat-real \
+                --for=jsonpath='{.status.repoint.state}'=done \
+                --timeout=10m
+              count=$(kubectl -n $NAMESPACE exec pod/peat-client -- psql \
+                -v ON_ERROR_STOP=1 -Atc 'select count(*) from restore_probe')
+              test "$count" = 1
+              kubectl -n $NAMESPACE wait database/peat-real-before \
+                --for=jsonpath='{.status.phase}'=Ready \
+                --timeout=3m
+              preserved=$(kubectl -n $NAMESPACE exec pod/peat-client -- \
+                env PGHOST=peat-real-before.peat-db.svc psql \
+                -v ON_ERROR_STOP=1 -Atc 'select count(*) from restore_probe')
+              test "$preserved" = 2
+              test "$(kubectl -n $NAMESPACE get secret peat-real-conn \
+                -o jsonpath='{.data.repoint\.preservedAs}' | base64 -d)" = peat-real-before
+
+              kubectl -n $NAMESPACE patch instance peat-real \
+                --type=merge \
+                -p '{"spec":{"parameters":{"restore":{"id":"restore-2","source":"peat-real-before","at":null,"preserveAs":null}}}}'
+              kubectl -n $NAMESPACE wait database/peat-real \
+                --for=jsonpath='{.status.answered.restore}'=restore-2 \
+                --timeout=3m
+              kubectl -n $NAMESPACE wait database/peat-real \
+                --for=jsonpath='{.status.repoint.request}'=restore-2 \
+                --timeout=10m
+              kubectl -n $NAMESPACE wait database/peat-real \
+                --for=jsonpath='{.status.repoint.state}'=done \
+                --timeout=10m
+              count=$(kubectl -n $NAMESPACE exec pod/peat-client -- psql \
+                -v ON_ERROR_STOP=1 -Atc 'select count(*) from restore_probe')
+              test "$count" = 2
+
     - name: delete-instance
       try:
         - script:
             content: |
               set -eu
+              kubectl -n $NAMESPACE delete instance/peat-reset-branch \
+                --wait=true \
+                --timeout=5m
+              kubectl -n $NAMESPACE delete database/peat-real-before \
+                --wait=true \
+                --timeout=5m
               kubectl -n $NAMESPACE delete instance/peat-replica \
                 --wait=true \
                 --timeout=5m

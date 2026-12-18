@@ -7,6 +7,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 
 	"github.com/stretchr/testify/assert"
@@ -68,6 +69,7 @@ func TestValidate(t *testing.T) {
 			want:    []string{"spec.parameters.replicaOf"},
 		},
 		{fixture: "testdata/validate/move-controls.yaml"},
+		{fixture: "testdata/validate/recovery-controls.yaml"},
 	}
 
 	for _, tt := range tests {
@@ -298,6 +300,89 @@ func TestValidateAutoscaleBounds(t *testing.T) {
 			}
 			require.Len(t, result.Errors, 1)
 			assert.Equal(t, tt.wantField, result.Errors[0].Field)
+		})
+	}
+}
+
+func TestValidateRepointControls(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		instance   string
+		parameters string
+		wantField  string
+	}{
+		{
+			name:       "root reset",
+			instance:   "orders",
+			parameters: `{"reset":"reset-1"}`,
+			wantField:  "spec.parameters.reset",
+		},
+		{
+			name:       "replica reset",
+			instance:   "orders-ro",
+			parameters: `{"parent":"orders","replicaOf":"orders","reset":"reset-1"}`,
+			wantField:  "spec.parameters.reset",
+		},
+		{
+			name:       "replica restore",
+			instance:   "orders-ro",
+			parameters: `{"replicaOf":"orders","restore":{"id":"restore-1","source":"orders-ro","at":"2026-12-18T08:00:00Z"}}`,
+			wantField:  "spec.parameters.restore",
+		},
+		{
+			name:       "self restore without point",
+			instance:   "orders",
+			parameters: `{"restore":{"id":"restore-1","source":"orders"}}`,
+			wantField:  "spec.parameters.restore.at",
+		},
+		{
+			name:       "preserve under same name",
+			instance:   "orders",
+			parameters: `{"restore":{"id":"restore-1","source":"orders","at":"2026-12-18T08:00:00Z","preserveAs":"orders"}}`,
+			wantField:  "spec.parameters.restore.preserveAs",
+		},
+		{
+			name:       "reset and restore",
+			instance:   "orders-dev",
+			parameters: `{"parent":"orders","reset":"reset-1","restore":{"id":"restore-1","source":"orders-dev","at":"2026-12-18T08:00:00Z"}}`,
+			wantField:  "spec.parameters.restore",
+		},
+		{
+			name:       "valid child reset",
+			instance:   "orders-dev",
+			parameters: `{"parent":"orders","reset":"reset-1"}`,
+		},
+		{
+			name:       "valid self restore",
+			instance:   "orders",
+			parameters: `{"restore":{"id":"restore-1","source":"orders","at":"2026-12-18T08:00:00Z","preserveAs":"orders-before"}}`,
+		},
+	}
+	for _, tt := range tests {
+		tt := tt
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			instance := &corev1alpha1.Instance{
+				ObjectMeta: metav1.ObjectMeta{Name: tt.instance},
+				Spec: corev1alpha1.InstanceSpec{
+					Parameters: &runtime.RawExtension{Raw: []byte(tt.parameters)},
+				},
+			}
+
+			result := New().Validate(controller.ValidationInput{Instance: instance})
+			if tt.wantField == "" {
+				assert.Empty(t, result.Errors)
+				return
+			}
+			var found bool
+			for _, err := range result.Errors {
+				if err.Field == tt.wantField {
+					found = true
+				}
+			}
+			assert.True(t, found, "errors: %v", result.Errors)
 		})
 	}
 }
