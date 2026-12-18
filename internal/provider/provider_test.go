@@ -104,15 +104,17 @@ func TestNewDatabaseComputePolicy(t *testing.T) {
 			},
 		},
 	}, definition.Parameters{
-		IdleAfter:    "5m",
-		Closed:       true,
-		Pooled:       true,
-		Stop:         "maintenance-1",
-		KeepOldFor:   "1d",
-		MoveVerify:   "full",
-		RehearseMove: "19@trial-1",
-		RetryMove:    "retry-1",
-		MoveBack:     "back-1",
+		IdleAfter:         "5m",
+		Closed:            true,
+		Pooled:            true,
+		Stop:              "maintenance-1",
+		KeepOldFor:        "1d",
+		MoveVerify:        "full",
+		RehearseMove:      "19@trial-1",
+		RetryMove:         "retry-1",
+		MoveBack:          "back-1",
+		Rollover:          "rollover-1",
+		RolloverAutomatic: boolPointer(false),
 	})
 	require.NoError(t, err)
 
@@ -160,28 +162,38 @@ func TestNewDatabaseComputePolicy(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, found)
 	assert.Equal(t, "back-1", moveBack)
+	rollover, found, err := unstructured.NestedString(db.Object, "spec", "requests", "rollover")
+	require.NoError(t, err)
+	require.True(t, found)
+	assert.Equal(t, "rollover-1", rollover)
+	automatic, found, err := unstructured.NestedBool(db.Object, "spec", "rollover", "automatic")
+	require.NoError(t, err)
+	require.True(t, found)
+	assert.False(t, automatic)
 }
 
 func TestReadParameters(t *testing.T) {
 	t.Parallel()
 
 	parameters, err := readParameters(&runtime.RawExtension{
-		Raw: []byte(`{"parent":"orders","at":"0/16B6C50","replicaOf":"orders-primary","idleAfter":"5m","closed":true,"pooled":true,"stop":"maintenance-1","keepOldFor":"1d","moveVerify":"full","rehearseMove":"19@trial-1","retryMove":"retry-1","moveBack":"back-1"}`),
+		Raw: []byte(`{"parent":"orders","at":"0/16B6C50","replicaOf":"orders-primary","idleAfter":"5m","closed":true,"pooled":true,"stop":"maintenance-1","keepOldFor":"1d","moveVerify":"full","rehearseMove":"19@trial-1","retryMove":"retry-1","moveBack":"back-1","rollover":"rollover-1","rolloverAutomatic":false}`),
 	})
 	require.NoError(t, err)
 	assert.Equal(t, definition.Parameters{
-		Parent:       "orders",
-		At:           "0/16B6C50",
-		ReplicaOf:    "orders-primary",
-		IdleAfter:    "5m",
-		Closed:       true,
-		Pooled:       true,
-		Stop:         "maintenance-1",
-		KeepOldFor:   "1d",
-		MoveVerify:   "full",
-		RehearseMove: "19@trial-1",
-		RetryMove:    "retry-1",
-		MoveBack:     "back-1",
+		Parent:            "orders",
+		At:                "0/16B6C50",
+		ReplicaOf:         "orders-primary",
+		IdleAfter:         "5m",
+		Closed:            true,
+		Pooled:            true,
+		Stop:              "maintenance-1",
+		KeepOldFor:        "1d",
+		MoveVerify:        "full",
+		RehearseMove:      "19@trial-1",
+		RetryMove:         "retry-1",
+		MoveBack:          "back-1",
+		Rollover:          "rollover-1",
+		RolloverAutomatic: boolPointer(false),
 	}, parameters)
 }
 
@@ -208,7 +220,17 @@ func TestReadDatabaseStatus(t *testing.T) {
 			},
 			"stopping": "2026-12-16T17:00:00Z",
 			"answered": map[string]any{
-				"stop": "maintenance-1",
+				"stop":     "maintenance-1",
+				"rollover": "rollover-1",
+			},
+			"rollover": map[string]any{
+				"id":          "roll-123",
+				"kind":        "command",
+				"why":         "requested",
+				"phase":       "switching",
+				"message":     "promoting standby",
+				"gapMs":       int64(3200),
+				"sessionsCut": int64(2),
 			},
 			"move": map[string]any{
 				"state":     "comparing",
@@ -244,7 +266,17 @@ func TestReadDatabaseStatus(t *testing.T) {
 			Verify:    "full",
 			Rehearsal: boolPointer(true),
 		},
-		AnsweredStop: "maintenance-1",
+		AnsweredStop:     "maintenance-1",
+		AnsweredRollover: "rollover-1",
+		Rollover: peatRolloverStatus{
+			ID:          "roll-123",
+			Kind:        "command",
+			Why:         "requested",
+			State:       "switching",
+			Message:     "promoting standby",
+			GapMs:       3200,
+			SessionsCut: 2,
+		},
 		Stopping:     "2026-12-16T17:00:00Z",
 		Mode:         "replica",
 		RecordParent: "orders",
@@ -316,6 +348,33 @@ func TestReadyWithActiveMove(t *testing.T) {
 	assert.Equal(t, "true", status.ConnectionDetails.AdditionalProperties["move.rehearsal"])
 }
 
+func TestReadyWithActiveRollover(t *testing.T) {
+	t.Parallel()
+
+	status := readyWithPeatStatus(controller.ConnectionDetails{
+		AdditionalProperties: map[string]string{},
+	}, peatDatabaseStatus{
+		Awake: boolPointer(true),
+		Rollover: peatRolloverStatus{
+			ID:          "roll-123",
+			Kind:        "command",
+			Why:         "requested",
+			State:       "switching",
+			Message:     "promoting standby",
+			GapMs:       3200,
+			SessionsCut: 2,
+		},
+	})
+
+	require.Len(t, status.Operations, 1)
+	assert.Equal(t, corev1alpha1.ConditionUpgrading, status.Operations[0].Type)
+	assert.Equal(t, "PeatRollover", status.Operations[0].Reason)
+	assert.Equal(t, "roll-123", status.ConnectionDetails.AdditionalProperties["rollover.id"])
+	assert.Equal(t, "switching", status.ConnectionDetails.AdditionalProperties["rollover.state"])
+	assert.Equal(t, "3200", status.ConnectionDetails.AdditionalProperties["rollover.gapMs"])
+	assert.Equal(t, "2", status.ConnectionDetails.AdditionalProperties["rollover.sessionsCut"])
+}
+
 func TestConnectionObjectRequests(t *testing.T) {
 	t.Parallel()
 
@@ -374,6 +433,22 @@ func TestStopProgressStatus(t *testing.T) {
 
 	_, pending = stopProgressStatus("maintenance-2", peatDatabaseStatus{
 		AnsweredStop: "maintenance-2",
+	})
+	assert.False(t, pending)
+}
+
+func TestRolloverProgressStatus(t *testing.T) {
+	t.Parallel()
+
+	status, pending := rolloverProgressStatus("rollover-2", peatDatabaseStatus{
+		AnsweredRollover: "rollover-1",
+	})
+	require.True(t, pending)
+	assert.False(t, status.Converged)
+	assert.Equal(t, `waiting for PEAT rollover request "rollover-2" to be acknowledged`, status.Message)
+
+	_, pending = rolloverProgressStatus("rollover-2", peatDatabaseStatus{
+		AnsweredRollover: "rollover-2",
 	})
 	assert.False(t, pending)
 }

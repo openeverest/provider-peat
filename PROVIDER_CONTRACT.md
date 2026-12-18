@@ -49,6 +49,8 @@ The chart installs the provider only. It does not install PEAT, create a
 | `spec.parameters.rehearseMove` | One-shot copy-and-compare request for a newer PostgreSQL version without switching. |
 | `spec.parameters.retryMove` | One-shot retry token for a failed real move. |
 | `spec.parameters.moveBack` | One-shot token for PEAT to return to the retained old copy when safe. |
+| `spec.parameters.rollover` | One-shot token requesting a warm replacement of the running compute. |
+| `spec.parameters.rolloverAutomatic` | Optional PEAT automatic-rollover setting. Omission leaves PEAT's default unchanged. |
 
 The provider writes this PEAT shape:
 
@@ -71,8 +73,11 @@ spec:
     rehearseMove: <optional version@token>
     retryMove: <optional token>
     moveBack: <optional token>
+    rollover: <optional token>
   keepOldFor: <optional duration>
   moveVerify: <counts or full>
+  rollover:
+    automatic: <optional explicit value>
   memory:
     request: <optional quantity>
     limit: <optional quantity>
@@ -145,6 +150,7 @@ Admission and pre-sync validation guarantee:
   its primary; a rehearsal target must be a supported newer version.
 - an Instance cannot branch from itself.
 - memory requests and limits are positive; a limit is not below its request.
+- a rollover token is non-empty when present.
 
 The provider currently delegates these rules to PEAT:
 
@@ -192,7 +198,9 @@ The connection Secret contains the PEAT login values:
 - additional status facts when PEAT publishes them: `awake`, `pgVersion`,
   `memory.request`, `memory.limit`, `resize`, `stop.requested`,
   `stop.answered`, `mode`, `readOnly`, `replicaOf`, `move.from`, `move.to`,
-  `move.state`, `move.verify`, and `move.rehearsal`.
+  `move.state`, `move.verify`, `move.rehearsal`, `rollover.requested`,
+  `rollover.answered`, `rollover.id`, `rollover.kind`, `rollover.state`,
+  `rollover.why`, `rollover.gapMs`, and `rollover.sessionsCut`.
 
 Only consume connection values from the OpenEverest connection Secret. Do not
 read the provider's copied PEAT login Secret as a stable public interface.

@@ -71,6 +71,18 @@ spec:
           maxLength: 253
           minLength: 1
           type: string
+        rollover:
+          description: |-
+            Rollover requests a warm replacement of the running compute. Reusing a
+            token is idempotent; changing it asks PEAT again.
+          maxLength: 253
+          minLength: 1
+          type: string
+        rolloverAutomatic:
+          description: |-
+            RolloverAutomatic controls PEAT's automatic release, resize and step
+            rollovers. Nil leaves PEAT's Platform default unchanged.
+          type: boolean
         stop:
           maxLength: 253
           minLength: 1
@@ -157,6 +169,24 @@ spec:
                 label: Pooled connection
               path: spec.parameters.pooled
               uiType: toggle
+            rollover:
+              components:
+                automatic:
+                  fieldParams:
+                    defaultValue: true
+                    helperText: Allow PEAT to replace stale or undersized running computes automatically. Open direct sessions are cut at the switch.
+                    label: Automatic compute rollover
+                  path: spec.parameters.rolloverAutomatic
+                  uiType: toggle
+                request:
+                  fieldParams:
+                    helperText: Replace the running compute with a warm standby. Change the token to ask again.
+                    label: Rollover request token
+                    placeholder: Optional unique token
+                  path: spec.parameters.rollover
+                  uiType: text
+              groupType: line
+              uiType: group
             stop:
               fieldParams:
                 helperText: Change this value to ask PEAT to stop again. The next client connection wakes it.

@@ -24,6 +24,8 @@ configuration.
 - Read replicas through `spec.parameters.replicaOf`.
 - Controlled PostgreSQL major moves with rehearsal, retry and retained-old-copy
   controls.
+- Explicit and automatic warm compute rollover controls with acknowledged
+  progress and switch-gap facts.
 - Optional transaction-pooled connections through PEAT PgBouncer, with direct
   and pooled endpoints both published when enabled.
 - PEAT lifecycle status (`Creating`, `Ready`, `Closed`, `Moving`, `Failed`),
@@ -105,6 +107,8 @@ spec:
   parameters:
     idleAfter: 30m
     # pooled: true
+    # rolloverAutomatic: true
+    # rollover: maintenance-1
     # closed: true
     # stop: maintenance-1
 ```
