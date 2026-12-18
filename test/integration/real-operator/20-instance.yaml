@@ -20,5 +20,6 @@ spec:
   parameters:
     idleAfter: 1m
     pooled: true
+    rolloverAutomatic: false
     keepOldFor: 30s
     moveVerify: full

@@ -72,6 +72,24 @@ ui:
             label: Stop request token
             placeholder: Optional unique token
             helperText: Change this value to ask PEAT to stop again. The next client connection wakes it.
+        rollover:
+          uiType: group
+          groupType: line
+          components:
+            automatic:
+              uiType: toggle
+              path: spec.parameters.rolloverAutomatic
+              fieldParams:
+                label: Automatic compute rollover
+                defaultValue: true
+                helperText: Allow PEAT to replace stale or undersized running computes automatically. Open direct sessions are cut at the switch.
+            request:
+              uiType: text
+              path: spec.parameters.rollover
+              fieldParams:
+                label: Rollover request token
+                placeholder: Optional unique token
+                helperText: Replace the running compute with a warm standby. Change the token to ask again.
         versionMove:
           uiType: group
           groupType: line

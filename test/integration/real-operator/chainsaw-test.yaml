@@ -90,6 +90,8 @@ spec:
                 -o jsonpath='{.spec.moveVerify}')" = full
               test "$(kubectl -n $NAMESPACE get database peat-real \
                 -o jsonpath='{.spec.pooled}')" = true
+              test "$(kubectl -n $NAMESPACE get database peat-real \
+                -o jsonpath='{.spec.rollover.automatic}')" = false
               login_secret=$(kubectl -n $NAMESPACE get database peat-real \
                 -o jsonpath='{.status.loginSecret}')
               test -n "$(kubectl -n $NAMESPACE get secret "$login_secret" \
@@ -196,6 +198,61 @@ spec:
               test -n "$compute_uid"
               kubectl -n $NAMESPACE annotate pod/peat-client \
                 test.openeverest.io/compute-uid="$compute_uid" \
+                --overwrite
+
+    - name: warm-rollover
+      try:
+        - script:
+            content: |
+              set -eu
+              old_uid=$(kubectl -n $NAMESPACE get pod/peat-client \
+                -o jsonpath='{.metadata.annotations.test\.openeverest\.io/compute-uid}')
+              kubectl -n $NAMESPACE patch instance peat-real \
+                --type=merge \
+                -p '{"spec":{"parameters":{"rollover":"rollover-1"}}}'
+              kubectl -n $NAMESPACE wait database/peat-real \
+                --for=jsonpath='{.status.answered.rollover}'=rollover-1 \
+                --timeout=3m
+              kubectl -n $NAMESPACE wait database/peat-real \
+                --for=jsonpath='{.status.rollover.phase}'=done \
+                --timeout=5m
+              standby=$(kubectl -n $NAMESPACE get database peat-real \
+                -o jsonpath='{.status.rollover.standbyPod}')
+              test -n "$standby"
+              deadline=$(( $(date +%s) + 60 ))
+              while true; do
+                new_uid=$(kubectl -n peat-compute get pod "$standby" \
+                  -o jsonpath='{.metadata.uid}' 2>/dev/null || true)
+                if [ -n "$new_uid" ] && [ "$new_uid" != "$old_uid" ]; then
+                  break
+                fi
+                if [ "$(date +%s)" -ge "$deadline" ]; then
+                  echo "rollover standby did not become the active compute" >&2
+                  exit 1
+                fi
+                sleep 2
+              done
+              deadline=$(( $(date +%s) + 60 ))
+              while ! count=$(kubectl -n $NAMESPACE exec pod/peat-client -- \
+                env PGCONNECT_TIMEOUT=10 psql -v ON_ERROR_STOP=1 -Atc \
+                'select count(*) from roadmap_health' 2>/dev/null) || [ "$count" != 1000 ]; do
+                if [ "$(date +%s)" -ge "$deadline" ]; then
+                  echo "rolled database did not serve the preserved rows" >&2
+                  exit 1
+                fi
+                sleep 2
+              done
+              deadline=$(( $(date +%s) + 60 ))
+              while [ "$(kubectl -n $NAMESPACE get secret peat-real-conn \
+                -o jsonpath='{.data.rollover\.state}' 2>/dev/null | base64 -d)" != done ]; do
+                if [ "$(date +%s)" -ge "$deadline" ]; then
+                  echo "rollover completion was not published to the connection Secret" >&2
+                  exit 1
+                fi
+                sleep 2
+              done
+              kubectl -n $NAMESPACE annotate pod/peat-client \
+                test.openeverest.io/compute-uid="$new_uid" \
                 --overwrite
 
     - name: major-version-move

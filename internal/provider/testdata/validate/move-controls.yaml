@@ -19,3 +19,5 @@ spec:
     rehearseMove: 19@trial-1
     retryMove: retry-1
     moveBack: back-1
+    rollover: rollover-1
+    rolloverAutomatic: false

@@ -177,8 +177,14 @@ func newDatabase(
 	if parameters.MoveBack != "" {
 		requests["moveBack"] = parameters.MoveBack
 	}
+	if parameters.Rollover != "" {
+		requests["rollover"] = parameters.Rollover
+	}
 	if len(requests) != 0 {
 		spec["requests"] = requests
+	}
+	if parameters.RolloverAutomatic != nil {
+		spec["rollover"] = map[string]any{"automatic": *parameters.RolloverAutomatic}
 	}
 	if engine.Resources != nil {
 		memory := make(map[string]any, 2)
@@ -283,6 +289,9 @@ func (p *Provider) readyStatus(c *controller.Context, status peatDatabaseStatus)
 	if pending, ok := stopProgressStatus(parameters.Stop, status); ok {
 		return pending, nil
 	}
+	if pending, ok := rolloverProgressStatus(parameters.Rollover, status); ok {
+		return pending, nil
+	}
 
 	loginSecretName := status.LoginSecret
 	if loginSecretName == "" {
@@ -322,6 +331,12 @@ func (p *Provider) readyStatus(c *controller.Context, status peatDatabaseStatus)
 	}
 	if status.AnsweredStop != "" {
 		details.AdditionalProperties["stop.answered"] = status.AnsweredStop
+	}
+	if parameters.Rollover != "" {
+		details.AdditionalProperties["rollover.requested"] = parameters.Rollover
+	}
+	if status.AnsweredRollover != "" {
+		details.AdditionalProperties["rollover.answered"] = status.AnsweredRollover
 	}
 	if parameters.ReplicaOf != "" {
 		details.AdditionalProperties["replicaOf"] = parameters.ReplicaOf
@@ -376,6 +391,24 @@ func readyWithPeatStatus(details controller.ConnectionDetails, status peatDataba
 	if status.Mode == "replica" && status.RecordParent != "" {
 		details.AdditionalProperties["replicaOf"] = status.RecordParent
 	}
+	if status.Rollover.ID != "" {
+		details.AdditionalProperties["rollover.id"] = status.Rollover.ID
+	}
+	if status.Rollover.Kind != "" {
+		details.AdditionalProperties["rollover.kind"] = status.Rollover.Kind
+	}
+	if status.Rollover.State != "" {
+		details.AdditionalProperties["rollover.state"] = status.Rollover.State
+	}
+	if status.Rollover.Why != "" {
+		details.AdditionalProperties["rollover.why"] = status.Rollover.Why
+	}
+	if status.Rollover.GapMs != 0 {
+		details.AdditionalProperties["rollover.gapMs"] = strconv.FormatInt(status.Rollover.GapMs, 10)
+	}
+	if status.Rollover.SessionsCut != 0 {
+		details.AdditionalProperties["rollover.sessionsCut"] = strconv.FormatInt(status.Rollover.SessionsCut, 10)
+	}
 
 	message := status.Message
 	if status.Awake != nil && !*status.Awake {
@@ -407,6 +440,19 @@ func readyWithPeatStatus(details controller.ConnectionDetails, status peatDataba
 	if status.Move.BackRefused != "" {
 		out = out.WithProblem("PeatMoveBackRefused", status.Move.BackRefused)
 	}
+	if rolloverInProgress(status.Rollover.State) {
+		out = out.WithOperation(
+			corev1alpha1.ConditionUpgrading,
+			"PeatRollover",
+			statusMessage(status.Rollover.Message, "PEAT is replacing the database compute"),
+		)
+	}
+	if status.Rollover.State == "failed" || status.Rollover.State == "stopped" {
+		out = out.WithProblem(
+			"PeatRolloverFailed",
+			statusMessage(status.Rollover.Message, "PEAT compute rollover failed"),
+		)
+	}
 	return out
 }
 
@@ -416,6 +462,15 @@ func moveInProgress(state string) bool {
 		return false
 	default:
 		return true
+	}
+}
+
+func rolloverInProgress(state string) bool {
+	switch state {
+	case "waiting", "preparing", "switching":
+		return true
+	default:
+		return false
 	}
 }
 
@@ -435,6 +490,15 @@ func stopProgressStatus(requested string, status peatDatabaseStatus) (controller
 	if status.Stopping != "" {
 		return controller.Progressing("PEAT is stopping the database compute").
 			WithDesiredReplicas(common.ComponentEngine, desiredReplicas(status.Awake)), true
+	}
+	return controller.Status{}, false
+}
+
+func rolloverProgressStatus(requested string, status peatDatabaseStatus) (controller.Status, bool) {
+	if requested != "" && status.AnsweredRollover != requested {
+		return controller.Progressing(
+			fmt.Sprintf("waiting for PEAT rollover request %q to be acknowledged", requested),
+		).WithDesiredReplicas(common.ComponentEngine, desiredReplicas(status.Awake)), true
 	}
 	return controller.Status{}, false
 }
@@ -479,6 +543,8 @@ type peatDatabaseStatus struct {
 	Resize             string
 	Move               peatMoveStatus
 	AnsweredStop       string
+	AnsweredRollover   string
+	Rollover           peatRolloverStatus
 	Stopping           string
 	Mode               string
 	RecordParent       string
@@ -497,6 +563,16 @@ type peatMoveStatus struct {
 	Verify      string
 	Rehearsal   *bool
 	BackRefused string
+}
+
+type peatRolloverStatus struct {
+	ID          string
+	Kind        string
+	Why         string
+	State       string
+	Message     string
+	GapMs       int64
+	SessionsCut int64
 }
 
 func readDatabaseStatus(db *unstructured.Unstructured) (peatDatabaseStatus, error) {
@@ -577,6 +653,49 @@ func readDatabaseStatus(db *unstructured.Unstructured) (peatDatabaseStatus, erro
 		"stop",
 	); err != nil {
 		return status, fmt.Errorf("read PEAT Database status.answered.stop: %w", err)
+	}
+	if status.AnsweredRollover, _, err = unstructured.NestedString(
+		db.Object,
+		"status",
+		"answered",
+		"rollover",
+	); err != nil {
+		return status, fmt.Errorf("read PEAT Database status.answered.rollover: %w", err)
+	}
+	for _, field := range []struct {
+		target *string
+		name   string
+	}{
+		{target: &status.Rollover.ID, name: "id"},
+		{target: &status.Rollover.Kind, name: "kind"},
+		{target: &status.Rollover.Why, name: "why"},
+		{target: &status.Rollover.State, name: "phase"},
+		{target: &status.Rollover.Message, name: "message"},
+	} {
+		if *field.target, _, err = unstructured.NestedString(
+			db.Object,
+			"status",
+			"rollover",
+			field.name,
+		); err != nil {
+			return status, fmt.Errorf("read PEAT Database status.rollover.%s: %w", field.name, err)
+		}
+	}
+	if status.Rollover.GapMs, _, err = unstructured.NestedInt64(
+		db.Object,
+		"status",
+		"rollover",
+		"gapMs",
+	); err != nil {
+		return status, fmt.Errorf("read PEAT Database status.rollover.gapMs: %w", err)
+	}
+	if status.Rollover.SessionsCut, _, err = unstructured.NestedInt64(
+		db.Object,
+		"status",
+		"rollover",
+		"sessionsCut",
+	); err != nil {
+		return status, fmt.Errorf("read PEAT Database status.rollover.sessionsCut: %w", err)
 	}
 	if status.Stopping, _, err = unstructured.NestedString(db.Object, "status", "stopping"); err != nil {
 		return status, fmt.Errorf("read PEAT Database status.stopping: %w", err)

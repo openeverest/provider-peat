@@ -68,4 +68,16 @@ type Parameters struct {
 	// +kubebuilder:validation:MaxLength=253
 	// +optional
 	MoveBack string `json:"moveBack,omitempty"`
+
+	// Rollover requests a warm replacement of the running compute. Reusing a
+	// token is idempotent; changing it asks PEAT again.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	// +optional
+	Rollover string `json:"rollover,omitempty"`
+
+	// RolloverAutomatic controls PEAT's automatic release, resize and step
+	// rollovers. Nil leaves PEAT's Platform default unchanged.
+	// +optional
+	RolloverAutomatic *bool `json:"rolloverAutomatic,omitempty"`
 }
