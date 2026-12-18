@@ -49,7 +49,7 @@ setup() {
 		--wait --timeout 5m
 	$HELM upgrade --install plugin-branching \
 		oci://ghcr.io/solanicaio/charts/plugin-branching \
-		--version 0.2.2 --namespace everest-system \
+		--version 0.2.3 --namespace everest-system \
 		--wait --timeout 5m
 
 	$KUBECTL apply -f "$ROOT/manifests/00-seaweedfs-instance.yaml"

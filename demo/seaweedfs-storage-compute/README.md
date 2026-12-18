@@ -57,7 +57,7 @@ to public roots or plaintext.
 
 Use an empty cluster. The `setup` phase installs OpenEverest
 `2.0.0-alpha.1`, provider-seaweedfs `0.3.1`, provider-peat `0.1.2`,
-plugin-branching `0.2.2`, and PEAT `release-2026-12-17`.
+plugin-branching `0.2.3`, and PEAT `release-2026-12-17`.
 
 ## Run
 
