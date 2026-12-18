@@ -216,15 +216,32 @@ spec:
               kubectl -n $NAMESPACE wait database/peat-real \
                 --for=jsonpath='{.status.rollover.phase}'=done \
                 --timeout=5m
-              new_uid=$(kubectl -n peat-compute get pod \
-                -l compute=peat-real \
-                --field-selector=status.phase=Running \
-                -o jsonpath='{.items[0].metadata.uid}')
-              test -n "$new_uid"
-              test "$new_uid" != "$old_uid"
-              count=$(kubectl -n $NAMESPACE exec pod/peat-client -- psql \
-                -v ON_ERROR_STOP=1 -Atc 'select count(*) from roadmap_health')
-              test "$count" = 1000
+              standby=$(kubectl -n $NAMESPACE get database peat-real \
+                -o jsonpath='{.status.rollover.standbyPod}')
+              test -n "$standby"
+              deadline=$(( $(date +%s) + 60 ))
+              while true; do
+                new_uid=$(kubectl -n peat-compute get pod "$standby" \
+                  -o jsonpath='{.metadata.uid}' 2>/dev/null || true)
+                if [ -n "$new_uid" ] && [ "$new_uid" != "$old_uid" ]; then
+                  break
+                fi
+                if [ "$(date +%s)" -ge "$deadline" ]; then
+                  echo "rollover standby did not become the active compute" >&2
+                  exit 1
+                fi
+                sleep 2
+              done
+              deadline=$(( $(date +%s) + 60 ))
+              while ! count=$(kubectl -n $NAMESPACE exec pod/peat-client -- \
+                env PGCONNECT_TIMEOUT=10 psql -v ON_ERROR_STOP=1 -Atc \
+                'select count(*) from roadmap_health' 2>/dev/null) || [ "$count" != 1000 ]; do
+                if [ "$(date +%s)" -ge "$deadline" ]; then
+                  echo "rolled database did not serve the preserved rows" >&2
+                  exit 1
+                fi
+                sleep 2
+              done
               deadline=$(( $(date +%s) + 60 ))
               while [ "$(kubectl -n $NAMESPACE get secret peat-real-conn \
                 -o jsonpath='{.data.rollover\.state}' 2>/dev/null | base64 -d)" != done ]; do
