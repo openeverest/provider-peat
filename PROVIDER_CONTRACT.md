@@ -51,6 +51,8 @@ The chart installs the provider only. It does not install PEAT, create a
 | `spec.parameters.moveBack` | One-shot token for PEAT to return to the retained old copy when safe. |
 | `spec.parameters.rollover` | One-shot token requesting a warm replacement of the running compute. |
 | `spec.parameters.rolloverAutomatic` | Optional PEAT automatic-rollover setting. Omission leaves PEAT's default unchanged. |
+| `spec.parameters.autoscaleMin` | Optional PEAT minimum compute-memory bound. Must be supplied with `autoscaleMax`. |
+| `spec.parameters.autoscaleMax` | Optional PEAT maximum compute-memory bound. Must not be lower than `autoscaleMin`. |
 
 The provider writes this PEAT shape:
 
@@ -78,6 +80,9 @@ spec:
   moveVerify: <counts or full>
   rollover:
     automatic: <optional explicit value>
+  autoscale:
+    min: <optional quantity>
+    max: <optional quantity>
   memory:
     request: <optional quantity>
     limit: <optional quantity>
@@ -151,6 +156,8 @@ Admission and pre-sync validation guarantee:
 - an Instance cannot branch from itself.
 - memory requests and limits are positive; a limit is not below its request.
 - a rollover token is non-empty when present.
+- autoscaling bounds are both present or both absent, positive Kubernetes
+  quantities, and the maximum is not below the minimum.
 
 The provider currently delegates these rules to PEAT:
 
@@ -200,7 +207,8 @@ The connection Secret contains the PEAT login values:
   `stop.answered`, `mode`, `readOnly`, `replicaOf`, `move.from`, `move.to`,
   `move.state`, `move.verify`, `move.rehearsal`, `rollover.requested`,
   `rollover.answered`, `rollover.id`, `rollover.kind`, `rollover.state`,
-  `rollover.why`, `rollover.gapMs`, and `rollover.sessionsCut`.
+  `rollover.why`, `rollover.gapMs`, `rollover.sessionsCut`, `autoscale.min`,
+  `autoscale.max`, `scaled`, and applied `step.*` memory facts.
 
 Only consume connection values from the OpenEverest connection Secret. Do not
 read the provider's copied PEAT login Secret as a stable public interface.

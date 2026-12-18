@@ -156,3 +156,29 @@ ui:
                 badgeToApi: true
               validation:
                 min: 0.25
+        autoscaling:
+          uiType: group
+          groupType: line
+          components:
+            min:
+              path: spec.parameters.autoscaleMin
+              uiType: number
+              fieldParams:
+                label: Minimum autoscale memory
+                step: 0.25
+                badge: Gi
+                badgeToApi: true
+                helperText: Leave both bounds empty to keep fixed memory sizing.
+              validation:
+                min: 0.25
+            max:
+              path: spec.parameters.autoscaleMax
+              uiType: number
+              fieldParams:
+                label: Maximum autoscale memory
+                step: 0.25
+                badge: Gi
+                badgeToApi: true
+                helperText: Must be at least the minimum. PEAT controls vertical memory sizing, not CPU.
+              validation:
+                min: 0.25

@@ -115,6 +115,8 @@ func TestNewDatabaseComputePolicy(t *testing.T) {
 		MoveBack:          "back-1",
 		Rollover:          "rollover-1",
 		RolloverAutomatic: boolPointer(false),
+		AutoscaleMin:      "256Mi",
+		AutoscaleMax:      "512Mi",
 	})
 	require.NoError(t, err)
 
@@ -170,13 +172,21 @@ func TestNewDatabaseComputePolicy(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, found)
 	assert.False(t, automatic)
+	autoscaleMin, found, err := unstructured.NestedString(db.Object, "spec", "autoscale", "min")
+	require.NoError(t, err)
+	require.True(t, found)
+	assert.Equal(t, "256Mi", autoscaleMin)
+	autoscaleMax, found, err := unstructured.NestedString(db.Object, "spec", "autoscale", "max")
+	require.NoError(t, err)
+	require.True(t, found)
+	assert.Equal(t, "512Mi", autoscaleMax)
 }
 
 func TestReadParameters(t *testing.T) {
 	t.Parallel()
 
 	parameters, err := readParameters(&runtime.RawExtension{
-		Raw: []byte(`{"parent":"orders","at":"0/16B6C50","replicaOf":"orders-primary","idleAfter":"5m","closed":true,"pooled":true,"stop":"maintenance-1","keepOldFor":"1d","moveVerify":"full","rehearseMove":"19@trial-1","retryMove":"retry-1","moveBack":"back-1","rollover":"rollover-1","rolloverAutomatic":false}`),
+		Raw: []byte(`{"parent":"orders","at":"0/16B6C50","replicaOf":"orders-primary","idleAfter":"5m","closed":true,"pooled":true,"stop":"maintenance-1","keepOldFor":"1d","moveVerify":"full","rehearseMove":"19@trial-1","retryMove":"retry-1","moveBack":"back-1","rollover":"rollover-1","rolloverAutomatic":false,"autoscaleMin":"256Mi","autoscaleMax":"512Mi"}`),
 	})
 	require.NoError(t, err)
 	assert.Equal(t, definition.Parameters{
@@ -194,6 +204,8 @@ func TestReadParameters(t *testing.T) {
 		MoveBack:          "back-1",
 		Rollover:          "rollover-1",
 		RolloverAutomatic: boolPointer(false),
+		AutoscaleMin:      "256Mi",
+		AutoscaleMax:      "512Mi",
 	}, parameters)
 }
 
@@ -214,6 +226,17 @@ func TestReadDatabaseStatus(t *testing.T) {
 				"limit":   "1Gi",
 			},
 			"resize": "waiting for room on a machine",
+			"scaled": "grew from 256Mi to 512Mi",
+			"step": map[string]any{
+				"bottom":         "0",
+				"top":            "1Gi",
+				"sharedBuffers":  "128Mi",
+				"maxConnections": int64(100),
+				"cache":          "512Mi",
+				"request":        "768Mi",
+				"because":        "autoscale minimum",
+				"at":             "2026-12-17T18:00:00Z",
+			},
 			"record": map[string]any{
 				"mode":   "replica",
 				"parent": "orders",
@@ -258,6 +281,17 @@ func TestReadDatabaseStatus(t *testing.T) {
 			Limit:   "1Gi",
 		},
 		Resize: "waiting for room on a machine",
+		Scaled: "grew from 256Mi to 512Mi",
+		Step: peatStepStatus{
+			Bottom:         "0",
+			Top:            "1Gi",
+			SharedBuffers:  "128Mi",
+			MaxConnections: 100,
+			Cache:          "512Mi",
+			Request:        "768Mi",
+			Because:        "autoscale minimum",
+			At:             "2026-12-17T18:00:00Z",
+		},
 		Move: peatMoveStatus{
 			State:     "comparing",
 			Message:   "comparing row counts",
@@ -298,7 +332,15 @@ func TestReadyWithPeatStatus(t *testing.T) {
 			Request: "512Mi",
 			Limit:   "1Gi",
 		},
-		Resize:       "waiting for room on a machine",
+		Resize: "waiting for room on a machine",
+		Scaled: "grew from 256Mi to 512Mi",
+		Step: peatStepStatus{
+			Top:            "1Gi",
+			SharedBuffers:  "128Mi",
+			MaxConnections: 100,
+			Request:        "768Mi",
+			Because:        "autoscale minimum",
+		},
 		Mode:         "replica",
 		RecordParent: "orders",
 	})
@@ -320,6 +362,11 @@ func TestReadyWithPeatStatus(t *testing.T) {
 	assert.Equal(t, "replica", status.ConnectionDetails.AdditionalProperties["mode"])
 	assert.Equal(t, "true", status.ConnectionDetails.AdditionalProperties["readOnly"])
 	assert.Equal(t, "orders", status.ConnectionDetails.AdditionalProperties["replicaOf"])
+	assert.Equal(t, "grew from 256Mi to 512Mi", status.ConnectionDetails.AdditionalProperties["scaled"])
+	assert.Equal(t, "1Gi", status.ConnectionDetails.AdditionalProperties["step.top"])
+	assert.Equal(t, "128Mi", status.ConnectionDetails.AdditionalProperties["step.sharedBuffers"])
+	assert.Equal(t, "100", status.ConnectionDetails.AdditionalProperties["step.maxConnections"])
+	assert.Equal(t, "autoscale minimum", status.ConnectionDetails.AdditionalProperties["step.because"])
 }
 
 func TestReadyWithActiveMove(t *testing.T) {

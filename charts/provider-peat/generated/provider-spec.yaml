@@ -29,6 +29,13 @@ spec:
         at:
           minLength: 1
           type: string
+        autoscaleMax:
+          type: string
+        autoscaleMin:
+          description: |-
+            AutoscaleMin and AutoscaleMax define PEAT's vertical memory bounds.
+            They must be provided together.
+          type: string
         closed:
           type: boolean
         idleAfter:
@@ -99,6 +106,32 @@ spec:
       sections:
         basicInfo:
           components:
+            autoscaling:
+              components:
+                max:
+                  fieldParams:
+                    badge: Gi
+                    badgeToApi: true
+                    helperText: Must be at least the minimum. PEAT controls vertical memory sizing, not CPU.
+                    label: Maximum autoscale memory
+                    step: 0.25
+                  path: spec.parameters.autoscaleMax
+                  uiType: number
+                  validation:
+                    min: 0.25
+                min:
+                  fieldParams:
+                    badge: Gi
+                    badgeToApi: true
+                    helperText: Leave both bounds empty to keep fixed memory sizing.
+                    label: Minimum autoscale memory
+                    step: 0.25
+                  path: spec.parameters.autoscaleMin
+                  uiType: number
+                  validation:
+                    min: 0.25
+              groupType: line
+              uiType: group
             closed:
               fieldParams:
                 defaultValue: false

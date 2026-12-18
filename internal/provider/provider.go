@@ -186,6 +186,12 @@ func newDatabase(
 	if parameters.RolloverAutomatic != nil {
 		spec["rollover"] = map[string]any{"automatic": *parameters.RolloverAutomatic}
 	}
+	if parameters.AutoscaleMin != "" || parameters.AutoscaleMax != "" {
+		spec["autoscale"] = map[string]any{
+			"min": parameters.AutoscaleMin,
+			"max": parameters.AutoscaleMax,
+		}
+	}
 	if engine.Resources != nil {
 		memory := make(map[string]any, 2)
 		if request, ok := engine.Resources.Requests[corev1.ResourceMemory]; ok {
@@ -341,6 +347,10 @@ func (p *Provider) readyStatus(c *controller.Context, status peatDatabaseStatus)
 	if parameters.ReplicaOf != "" {
 		details.AdditionalProperties["replicaOf"] = parameters.ReplicaOf
 	}
+	if parameters.AutoscaleMin != "" {
+		details.AdditionalProperties["autoscale.min"] = parameters.AutoscaleMin
+		details.AdditionalProperties["autoscale.max"] = parameters.AutoscaleMax
+	}
 
 	out := readyWithPeatStatus(details, status)
 	if parameters.Pooled &&
@@ -369,6 +379,10 @@ func readyWithPeatStatus(details controller.ConnectionDetails, status peatDataba
 	if status.Resize != "" {
 		details.AdditionalProperties["resize"] = status.Resize
 	}
+	if status.Scaled != "" {
+		details.AdditionalProperties["scaled"] = status.Scaled
+	}
+	addStepStatusFacts(details.AdditionalProperties, status.Step)
 	if status.Move.From != 0 {
 		details.AdditionalProperties["move.from"] = strconv.FormatInt(status.Move.From, 10)
 	}
@@ -541,6 +555,8 @@ type peatDatabaseStatus struct {
 	PGVersion          int64
 	Memory             peatMemoryStatus
 	Resize             string
+	Scaled             string
+	Step               peatStepStatus
 	Move               peatMoveStatus
 	AnsweredStop       string
 	AnsweredRollover   string
@@ -553,6 +569,21 @@ type peatDatabaseStatus struct {
 type peatMemoryStatus struct {
 	Request string
 	Limit   string
+}
+
+type peatStepStatus struct {
+	Bottom         string
+	Top            string
+	SharedBuffers  string
+	MaxConnections int64
+	Cache          string
+	Request        string
+	Because        string
+	At             string
+	Held           string
+	Cap            int64
+	HeldAt         string
+	Next           string
 }
 
 type peatMoveStatus struct {
@@ -624,6 +655,43 @@ func readDatabaseStatus(db *unstructured.Unstructured) (peatDatabaseStatus, erro
 	}
 	if status.Resize, _, err = unstructured.NestedString(db.Object, "status", "resize"); err != nil {
 		return status, fmt.Errorf("read PEAT Database status.resize: %w", err)
+	}
+	if status.Scaled, _, err = unstructured.NestedString(db.Object, "status", "scaled"); err != nil {
+		return status, fmt.Errorf("read PEAT Database status.scaled: %w", err)
+	}
+	for _, field := range []struct {
+		target *string
+		name   string
+	}{
+		{target: &status.Step.Bottom, name: "bottom"},
+		{target: &status.Step.Top, name: "top"},
+		{target: &status.Step.SharedBuffers, name: "sharedBuffers"},
+		{target: &status.Step.Cache, name: "cache"},
+		{target: &status.Step.Request, name: "request"},
+		{target: &status.Step.Because, name: "because"},
+		{target: &status.Step.At, name: "at"},
+		{target: &status.Step.Held, name: "held"},
+		{target: &status.Step.HeldAt, name: "heldAt"},
+		{target: &status.Step.Next, name: "next"},
+	} {
+		if *field.target, _, err = unstructured.NestedString(
+			db.Object,
+			"status",
+			"step",
+			field.name,
+		); err != nil {
+			return status, fmt.Errorf("read PEAT Database status.step.%s: %w", field.name, err)
+		}
+	}
+	if status.Step.MaxConnections, _, err = unstructured.NestedInt64(
+		db.Object, "status", "step", "maxConnections",
+	); err != nil {
+		return status, fmt.Errorf("read PEAT Database status.step.maxConnections: %w", err)
+	}
+	if status.Step.Cap, _, err = unstructured.NestedInt64(
+		db.Object, "status", "step", "cap",
+	); err != nil {
+		return status, fmt.Errorf("read PEAT Database status.step.cap: %w", err)
 	}
 	if status.Move.State, _, err = unstructured.NestedString(db.Object, "status", "move", "state"); err != nil {
 		return status, fmt.Errorf("read PEAT Database status.move.state: %w", err)
@@ -720,6 +788,31 @@ func nestedBoolPointer(obj map[string]any, fields ...string) (*bool, bool, error
 		return nil, found, err
 	}
 	return &value, true, nil
+}
+
+func addStepStatusFacts(facts map[string]string, step peatStepStatus) {
+	for key, value := range map[string]string{
+		"bottom":        step.Bottom,
+		"top":           step.Top,
+		"sharedBuffers": step.SharedBuffers,
+		"cache":         step.Cache,
+		"request":       step.Request,
+		"because":       step.Because,
+		"at":            step.At,
+		"held":          step.Held,
+		"heldAt":        step.HeldAt,
+		"next":          step.Next,
+	} {
+		if value != "" {
+			facts["step."+key] = value
+		}
+	}
+	if step.MaxConnections != 0 {
+		facts["step.maxConnections"] = strconv.FormatInt(step.MaxConnections, 10)
+	}
+	if step.Cap != 0 {
+		facts["step.cap"] = strconv.FormatInt(step.Cap, 10)
+	}
 }
 
 func statusMessage(message, fallback string) string {

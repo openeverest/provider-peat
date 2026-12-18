@@ -345,6 +345,36 @@ spec:
               test "$(kubectl -n $NAMESPACE get secret peat-real-conn \
                 -o jsonpath='{.data.memory\.limit}' | base64 -d)" = 768Mi
 
+    - name: enable-memory-autoscaling
+      try:
+        - script:
+            content: |
+              set -eu
+              kubectl -n $NAMESPACE patch instance peat-real \
+                --type=merge \
+                -p '{"spec":{"parameters":{"autoscaleMin":"384Mi","autoscaleMax":"768Mi"}}}'
+              kubectl -n $NAMESPACE wait database/peat-real \
+                --for=jsonpath='{.spec.autoscale.min}'=384Mi \
+                --timeout=2m
+              kubectl -n $NAMESPACE wait database/peat-real \
+                --for=jsonpath='{.spec.autoscale.max}'=768Mi \
+                --timeout=2m
+              deadline=$(( $(date +%s) + 60 ))
+              while [ "$(kubectl -n $NAMESPACE get secret peat-real-conn \
+                -o jsonpath='{.data.autoscale\.min}' 2>/dev/null | base64 -d)" != 384Mi ] ||
+                    [ -z "$(kubectl -n $NAMESPACE get secret peat-real-conn \
+                -o jsonpath='{.data.step\.top}' 2>/dev/null)" ]; do
+                if [ "$(date +%s)" -ge "$deadline" ]; then
+                  echo "autoscale bounds or memory step were not published" >&2
+                  exit 1
+                fi
+                sleep 2
+              done
+              test "$(kubectl -n $NAMESPACE get secret peat-real-conn \
+                -o jsonpath='{.data.autoscale\.max}' | base64 -d)" = 768Mi
+              test -n "$(kubectl -n $NAMESPACE get secret peat-real-conn \
+                -o jsonpath='{.data.step\.request}')"
+
     - name: read-replica
       try:
         - apply:

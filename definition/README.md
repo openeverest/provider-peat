@@ -61,7 +61,8 @@ Run `make generate` to regenerate all generated files.
 
 This MVP deliberately models PEAT's `pgVersion`, branch parameters, compute
 memory/idle policy, explicit stop/close state, and opt-in pooled connection
-mode, warm rollover requests and automatic-rollover control. The PEAT `Platform`,
+mode, warm rollover requests, automatic-rollover control, and memory
+autoscaling bounds. The PEAT `Platform`,
 node-local storage, and S3 credentials remain cluster-level prerequisites. See
 [`../PROVIDER_CONTRACT.md`](../PROVIDER_CONTRACT.md) before exposing another
 PEAT field through the provider.

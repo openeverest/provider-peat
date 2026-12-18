@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
@@ -124,6 +125,11 @@ func (p *Provider) Validate(in controller.ValidationInput) controller.Validation
 			"PEAT pooled addresses are not available for read replicas",
 		))
 	}
+	errs = append(errs, validateAutoscale(
+		field.NewPath("spec", "parameters"),
+		parameters.AutoscaleMin,
+		parameters.AutoscaleMax,
+	)...)
 	if parameters.RehearseMove != "" {
 		target, err := rehearsalTarget(parameters.RehearseMove)
 		current, hasCurrent := instancePostgresVersion(in.Instance)
@@ -261,6 +267,50 @@ func validateEngineMemory(path *field.Path, engine corev1alpha1.ComponentSpec) f
 			path.Child("resources", "limits", "memory"),
 			limit.String(),
 			"must be greater than or equal to the memory request",
+		))
+	}
+	return errs
+}
+
+func validateAutoscale(path *field.Path, minText, maxText string) field.ErrorList {
+	if minText == "" && maxText == "" {
+		return nil
+	}
+	if minText == "" {
+		return field.ErrorList{field.Required(
+			path.Child("autoscaleMin"),
+			"required when autoscaleMax is set",
+		)}
+	}
+	if maxText == "" {
+		return field.ErrorList{field.Required(
+			path.Child("autoscaleMax"),
+			"required when autoscaleMin is set",
+		)}
+	}
+
+	var errs field.ErrorList
+	min, err := resource.ParseQuantity(minText)
+	if err != nil || min.Sign() <= 0 {
+		errs = append(errs, field.Invalid(
+			path.Child("autoscaleMin"),
+			minText,
+			"must be a positive Kubernetes quantity",
+		))
+	}
+	max, err := resource.ParseQuantity(maxText)
+	if err != nil || max.Sign() <= 0 {
+		errs = append(errs, field.Invalid(
+			path.Child("autoscaleMax"),
+			maxText,
+			"must be a positive Kubernetes quantity",
+		))
+	}
+	if len(errs) == 0 && max.Cmp(min) < 0 {
+		errs = append(errs, field.Invalid(
+			path.Child("autoscaleMax"),
+			maxText,
+			"must be greater than or equal to autoscaleMin",
 		))
 	}
 	return errs
