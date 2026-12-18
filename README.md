@@ -13,7 +13,7 @@ configuration.
 
 | Provider | OpenEverest | PEAT release | Kubernetes |
 |---|---|---|---|
-| `0.1.x` | `2.0.0-alpha.1` | `release-2026-12-11.1` | `1.30+` |
+| `0.1.x` | `2.0.0-alpha.1` | `release-2026-12-17` | `1.30+` |
 
 ## What the MVP supports
 
@@ -49,8 +49,13 @@ defined in [RECOVERY_DESIGN.md](RECOVERY_DESIGN.md).
 ## Prerequisites
 
 1. OpenEverest v2 CRDs and controller.
-2. PEAT `release-2026-12-11.1` and its CRDs.
+2. PEAT `release-2026-12-17` and its CRDs.
 3. A ready PEAT `Platform`.
+
+The Platform's S3 identity must support PEAT's released cache-state and
+control-record paths: read, write, delete and list access in the
+safekeepers' bucket folder. Keep the Platform's authentication and CA keys
+outside the cluster if control-record recovery is part of the operating plan.
 
 For a disposable evaluation only, PEAT's repository supplies
 `control/examples/minio.yaml` and `control/examples/trial.yaml`. The MinIO

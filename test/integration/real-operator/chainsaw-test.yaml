@@ -49,6 +49,8 @@ spec:
               kubectl -n peat wait platform/peat \
                 --for=jsonpath='{.status.phase}'=Ready \
                 --timeout=10m
+              test "$(kubectl -n peat get platform peat \
+                -o jsonpath='{.status.release}')" = release-2026-12-17
               kubectl -n peat get platform peat \
                 -o jsonpath='{.status.message}{"\n"}{range .status.pieces[*]}{.name}{"="}{.phase}{"\n"}{end}'
 
@@ -86,6 +88,10 @@ spec:
                 -o jsonpath='{.spec.keepOldFor}')" = 30s
               test "$(kubectl -n $NAMESPACE get database peat-real \
                 -o jsonpath='{.spec.moveVerify}')" = full
+              login_secret=$(kubectl -n $NAMESPACE get database peat-real \
+                -o jsonpath='{.status.loginSecret}')
+              test -n "$(kubectl -n $NAMESPACE get secret "$login_secret" \
+                -o jsonpath='{.data.pooledHost}')"
 
     - name: watch-connection-objects
       try:
