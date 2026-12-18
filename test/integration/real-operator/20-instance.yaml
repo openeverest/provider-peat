@@ -21,7 +21,5 @@ spec:
     idleAfter: 1m
     pooled: true
     rolloverAutomatic: false
-    autoscaleMin: 256Mi
-    autoscaleMax: 512Mi
     keepOldFor: 30s
     moveVerify: full
