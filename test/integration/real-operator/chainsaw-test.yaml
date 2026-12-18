@@ -225,8 +225,15 @@ spec:
               count=$(kubectl -n $NAMESPACE exec pod/peat-client -- psql \
                 -v ON_ERROR_STOP=1 -Atc 'select count(*) from roadmap_health')
               test "$count" = 1000
-              test "$(kubectl -n $NAMESPACE get secret peat-real-conn \
-                -o jsonpath='{.data.rollover\.state}' | base64 -d)" = done
+              deadline=$(( $(date +%s) + 60 ))
+              while [ "$(kubectl -n $NAMESPACE get secret peat-real-conn \
+                -o jsonpath='{.data.rollover\.state}' 2>/dev/null | base64 -d)" != done ]; do
+                if [ "$(date +%s)" -ge "$deadline" ]; then
+                  echo "rollover completion was not published to the connection Secret" >&2
+                  exit 1
+                fi
+                sleep 2
+              done
               kubectl -n $NAMESPACE annotate pod/peat-client \
                 test.openeverest.io/compute-uid="$new_uid" \
                 --overwrite
