@@ -45,7 +45,7 @@ setup() {
 		--wait --timeout 8m
 	$HELM upgrade --install provider-peat \
 		oci://ghcr.io/openeverest/charts/provider-peat \
-		--version 0.1.1 --namespace provider-system --create-namespace \
+		--version 0.1.2 --namespace provider-system --create-namespace \
 		--wait --timeout 5m
 	$HELM upgrade --install plugin-branching \
 		oci://ghcr.io/solanicaio/charts/plugin-branching \
@@ -55,8 +55,6 @@ setup() {
 	$KUBECTL apply -f "$ROOT/manifests/00-seaweedfs-instance.yaml"
 	$KUBECTL -n demo-storage wait instance/seaweedfs \
 		--for=condition=Ready=True --timeout=15m
-	$KUBECTL apply -f "$ROOT/manifests/10-s3-proxy.yaml"
-	$KUBECTL -n demo-storage rollout status deploy/seaweedfs-s3-proxy --timeout=5m
 	$KUBECTL -n demo-storage delete job seaweedfs-bucket-setup --ignore-not-found
 	$KUBECTL apply -f "$ROOT/manifests/20-bucket-job.yaml"
 	$KUBECTL -n demo-storage wait job/seaweedfs-bucket-setup \
@@ -72,9 +70,24 @@ setup() {
 	$KUBECTL -n demo-storage get secret seaweedfs-conn -o json |
 		jq '{apiVersion:"v1",kind:"Secret",metadata:{name:"peat-store",namespace:"peat"},type:"Opaque",data:{AWS_ACCESS_KEY_ID:.data.AWS_ACCESS_KEY_ID,AWS_SECRET_ACCESS_KEY:.data.AWS_SECRET_ACCESS_KEY}}' |
 		$KUBECTL apply -f -
+	$KUBECTL -n demo-storage get secret seaweedfs-conn \
+		-o jsonpath='{.data.ca\.crt}' | base64 -d |
+		$KUBECTL -n peat create configmap seaweedfs-s3-ca \
+			--from-file=ca.crt=/dev/stdin \
+			--dry-run=client -o yaml |
+		$KUBECTL apply -f -
+	[ "$($KUBECTL -n peat get configmap seaweedfs-s3-ca \
+		-o jsonpath='{.data.ca\.crt}')" = \
+	  "$($KUBECTL -n demo-storage get secret seaweedfs-conn \
+		-o jsonpath='{.data.ca\.crt}' | base64 -d)" ]
 
 	$KUBECTL apply -f "$ROOT/manifests/30-peat-platform.yaml"
 	wait_for_path platform/peat '.status.phase' Ready 180
+	[ "$($KUBECTL -n peat get platform peat \
+		-o jsonpath='{.spec.objectStore.endpoint}')" = \
+	  "https://seaweedfs-s3.demo-storage.svc:8334" ]
+	[ "$($KUBECTL -n peat get platform peat \
+		-o jsonpath='{.spec.objectStore.ca.configMap}')" = "seaweedfs-s3-ca" ]
 	$KUBECTL apply -f "$ROOT/manifests/40-peat-instance.yaml"
 	$KUBECTL -n demo wait instance/demo --for=condition=Ready=True --timeout=10m
 
@@ -176,6 +189,55 @@ prove() {
 	echo "branch proof complete: shared history, isolated writes"
 }
 
+verify_ca() {
+	require "$KUBECTL"
+
+	$KUBECTL -n peat create configmap seaweedfs-s3-ca-invalid \
+		--from-literal=ca.crt=not-a-certificate \
+		--dry-run=client -o yaml |
+		$KUBECTL apply -f -
+
+	if $KUBECTL -n peat patch platform/peat --type=merge \
+		-p '{"spec":{"objectStore":{"ca":{"configMap":"seaweedfs-s3-ca-invalid","key":"ca.crt"}}}}' \
+		>/dev/null 2>&1; then
+		echo "running Platform accepted an objectStore CA change" >&2
+		exit 1
+	fi
+	echo "running Platform refused an objectStore CA change"
+
+	$KUBECTL -n peat patch platform/peat --type=merge \
+		-p '{"spec":{"stopped":true}}'
+	wait_for_path platform/peat '.status.phase' Stopped 180
+	$KUBECTL -n peat patch platform/peat --type=merge \
+		-p '{"spec":{"stopped":false,"objectStore":{"ca":{"configMap":"seaweedfs-s3-ca-invalid","key":"ca.crt"}}}}'
+
+	local phase message
+	for _ in $(seq 1 60); do
+		phase=$($KUBECTL -n peat get platform peat -o jsonpath='{.status.phase}')
+		message=$($KUBECTL -n peat get platform peat -o jsonpath='{.status.message}')
+		[ "$phase" = Failed ] && break
+		sleep 5
+	done
+	[ "$phase" = Failed ]
+	grep -q 'objectStore.ca' <<<"$message"
+	echo "invalid_ca_phase=$phase message=$message"
+
+	$KUBECTL -n peat patch platform/peat --type=merge \
+		-p '{"spec":{"stopped":true,"objectStore":{"ca":{"configMap":"seaweedfs-s3-ca","key":"ca.crt"}}}}'
+	wait_for_path platform/peat '.status.phase' Stopped 180
+	$KUBECTL -n peat patch platform/peat --type=merge \
+		-p '{"spec":{"stopped":false}}'
+	wait_for_path platform/peat '.status.phase' Ready 180
+
+	$KUBECTL -n demo delete pod peat-demo-read --ignore-not-found --wait=true
+	$KUBECTL apply -f "$ROOT/manifests/60-read-client.yaml"
+	$KUBECTL -n demo wait pod/peat-demo-read \
+		--for=jsonpath='{.status.phase}'=Succeeded --timeout=5m
+	$KUBECTL -n demo logs peat-demo-read
+	$KUBECTL -n peat delete configmap seaweedfs-s3-ca-invalid
+	echo "CA failure and recovery proof complete"
+}
+
 cleanup() {
 	$KUBECTL -n demo delete instance demo --ignore-not-found --wait=false
 	$KUBECTL -n demo-storage delete instance seaweedfs --ignore-not-found --wait=false
@@ -191,9 +253,10 @@ cleanup() {
 case ${1:-} in
 	setup) setup ;;
 	prove) prove ;;
+	verify-ca) verify_ca ;;
 	cleanup) cleanup ;;
 	*)
-		echo "usage: $0 {setup|prove|cleanup}" >&2
+		echo "usage: $0 {setup|prove|verify-ca|cleanup}" >&2
 		exit 2
 		;;
 esac
