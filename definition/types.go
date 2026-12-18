@@ -33,6 +33,10 @@ type Parameters struct {
 	// +optional
 	Closed bool `json:"closed,omitempty"`
 
+	// Pooled enables PEAT's transaction-pooled PostgreSQL address.
+	// +optional
+	Pooled bool `json:"pooled,omitempty"`
+
 	// +kubebuilder:validation:MinLength=1
 	// +kubebuilder:validation:MaxLength=253
 	// +optional

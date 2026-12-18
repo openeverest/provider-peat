@@ -154,6 +154,7 @@ func newDatabase(
 	if parameters.Closed {
 		spec["closed"] = true
 	}
+	spec["pooled"] = parameters.Pooled
 	if parameters.Stop != "" {
 		spec["requests"] = map[string]any{"stop": parameters.Stop}
 	}
@@ -297,6 +298,12 @@ func (p *Provider) readyStatus(c *controller.Context, status peatDatabaseStatus)
 	}
 
 	details := connectionDetailsFromSecret(login)
+	details.AdditionalProperties["pooled"] = strconv.FormatBool(parameters.Pooled)
+	if !parameters.Pooled {
+		delete(details.AdditionalProperties, "pooledHost")
+		delete(details.AdditionalProperties, "pooledServiceHost")
+		delete(details.AdditionalProperties, "pooledUrl")
+	}
 	var ca *corev1.ConfigMap
 	if status.CAConfigMap != "" {
 		ca = &corev1.ConfigMap{}
@@ -320,7 +327,14 @@ func (p *Provider) readyStatus(c *controller.Context, status peatDatabaseStatus)
 		details.AdditionalProperties["replicaOf"] = parameters.ReplicaOf
 	}
 
-	return readyWithPeatStatus(details, status), nil
+	out := readyWithPeatStatus(details, status)
+	if parameters.Pooled &&
+		(details.AdditionalProperties["pooledHost"] == "" ||
+			details.AdditionalProperties["pooledUrl"] == "") {
+		message := "PEAT did not publish pooled connection details; check the Platform's pooler configuration"
+		out = out.WithProblem("PeatPooledConnectionUnavailable", message)
+	}
+	return out, nil
 }
 
 func readyWithPeatStatus(details controller.ConnectionDetails, status peatDatabaseStatus) controller.Status {
@@ -433,7 +447,7 @@ func connectionDetailsFromSecret(secret *corev1.Secret) controller.ConnectionDet
 	if host == "" {
 		host = value("host")
 	}
-	return controller.ConnectionDetails{
+	details := controller.ConnectionDetails{
 		Type:     "postgresql",
 		Host:     host,
 		Port:     value("port"),
@@ -445,6 +459,12 @@ func connectionDetailsFromSecret(secret *corev1.Secret) controller.ConnectionDet
 			"serviceHost": value("serviceHost"),
 		},
 	}
+	for _, key := range []string{"pooledHost", "pooledServiceHost", "pooledUrl"} {
+		if pooled := value(key); pooled != "" {
+			details.AdditionalProperties[key] = pooled
+		}
+	}
+	return details
 }
 
 type peatDatabaseStatus struct {

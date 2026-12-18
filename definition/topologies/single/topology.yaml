@@ -58,6 +58,13 @@ ui:
             label: Closed
             defaultValue: false
             helperText: Keep the database asleep and refuse new connections.
+        pooled:
+          uiType: toggle
+          path: spec.parameters.pooled
+          fieldParams:
+            label: Pooled connection
+            defaultValue: false
+            helperText: Expose PEAT's transaction-pooled address. Use the direct connection for session state, locks, dumps and logical replication.
         stop:
           uiType: text
           path: spec.parameters.stop

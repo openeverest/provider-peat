@@ -19,5 +19,6 @@ spec:
           memory: 512Mi
   parameters:
     idleAfter: 1m
+    pooled: true
     keepOldFor: 30s
     moveVerify: full

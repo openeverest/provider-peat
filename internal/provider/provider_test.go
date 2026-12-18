@@ -36,6 +36,10 @@ func TestNewDatabase(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, found)
 	assert.Equal(t, int64(19), version)
+	pooled, found, err := unstructured.NestedBool(db.Object, "spec", "pooled")
+	require.NoError(t, err)
+	assert.True(t, found)
+	assert.False(t, pooled)
 }
 
 func TestNewDatabaseRejectsUnsupportedVersion(t *testing.T) {
@@ -102,6 +106,7 @@ func TestNewDatabaseComputePolicy(t *testing.T) {
 	}, definition.Parameters{
 		IdleAfter:    "5m",
 		Closed:       true,
+		Pooled:       true,
 		Stop:         "maintenance-1",
 		KeepOldFor:   "1d",
 		MoveVerify:   "full",
@@ -127,6 +132,10 @@ func TestNewDatabaseComputePolicy(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, found)
 	assert.True(t, closed)
+	pooled, found, err := unstructured.NestedBool(db.Object, "spec", "pooled")
+	require.NoError(t, err)
+	require.True(t, found)
+	assert.True(t, pooled)
 	stop, found, err := unstructured.NestedString(db.Object, "spec", "requests", "stop")
 	require.NoError(t, err)
 	require.True(t, found)
@@ -157,7 +166,7 @@ func TestReadParameters(t *testing.T) {
 	t.Parallel()
 
 	parameters, err := readParameters(&runtime.RawExtension{
-		Raw: []byte(`{"parent":"orders","at":"0/16B6C50","replicaOf":"orders-primary","idleAfter":"5m","closed":true,"stop":"maintenance-1","keepOldFor":"1d","moveVerify":"full","rehearseMove":"19@trial-1","retryMove":"retry-1","moveBack":"back-1"}`),
+		Raw: []byte(`{"parent":"orders","at":"0/16B6C50","replicaOf":"orders-primary","idleAfter":"5m","closed":true,"pooled":true,"stop":"maintenance-1","keepOldFor":"1d","moveVerify":"full","rehearseMove":"19@trial-1","retryMove":"retry-1","moveBack":"back-1"}`),
 	})
 	require.NoError(t, err)
 	assert.Equal(t, definition.Parameters{
@@ -166,6 +175,7 @@ func TestReadParameters(t *testing.T) {
 		ReplicaOf:    "orders-primary",
 		IdleAfter:    "5m",
 		Closed:       true,
+		Pooled:       true,
 		Stop:         "maintenance-1",
 		KeepOldFor:   "1d",
 		MoveVerify:   "full",
@@ -373,13 +383,16 @@ func TestConnectionDetailsFromSecret(t *testing.T) {
 
 	details := connectionDetailsFromSecret(&corev1.Secret{
 		Data: map[string][]byte{
-			"username":    []byte("app"),
-			"password":    []byte("secret"),
-			"dbname":      []byte("app"),
-			"host":        []byte("db.example.test"),
-			"serviceHost": []byte("orders.peat-db.svc"),
-			"port":        []byte("5432"),
-			"url":         []byte("postgres://app:secret@orders.peat-db.svc/app"),
+			"username":          []byte("app"),
+			"password":          []byte("secret"),
+			"dbname":            []byte("app"),
+			"host":              []byte("db.example.test"),
+			"serviceHost":       []byte("orders.peat-db.svc"),
+			"port":              []byte("5432"),
+			"url":               []byte("postgres://app:secret@orders.peat-db.svc/app"),
+			"pooledHost":        []byte("orders-pooled.example.test"),
+			"pooledServiceHost": []byte("orders-pooled.peat-db.svc"),
+			"pooledUrl":         []byte("postgres://app:secret@orders-pooled.example.test/app"),
 		},
 	})
 
@@ -390,6 +403,9 @@ func TestConnectionDetailsFromSecret(t *testing.T) {
 	assert.Equal(t, "secret", details.Password)
 	assert.Equal(t, "postgres://app:secret@orders.peat-db.svc/app", details.URI)
 	assert.Equal(t, "app", details.AdditionalProperties["database"])
+	assert.Equal(t, "orders-pooled.example.test", details.AdditionalProperties["pooledHost"])
+	assert.Equal(t, "orders-pooled.peat-db.svc", details.AdditionalProperties["pooledServiceHost"])
+	assert.Equal(t, "postgres://app:secret@orders-pooled.example.test/app", details.AdditionalProperties["pooledUrl"])
 }
 
 func boolPointer(value bool) *bool {

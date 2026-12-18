@@ -13,6 +13,7 @@ spec:
       type: postgresql
       version: "18"
   parameters:
+    pooled: true
     keepOldFor: 30s
     moveVerify: full
     rehearseMove: 19@trial-1
