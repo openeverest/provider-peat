@@ -53,6 +53,8 @@ The chart installs the provider only. It does not install PEAT, create a
 | `spec.parameters.rolloverAutomatic` | Optional PEAT automatic-rollover setting. Omission leaves PEAT's default unchanged. |
 | `spec.parameters.autoscaleMin` | Optional PEAT minimum compute-memory bound. Must be supplied with `autoscaleMax`. |
 | `spec.parameters.autoscaleMax` | Optional PEAT maximum compute-memory bound. Must not be lower than `autoscaleMin`. |
+| `spec.parameters.reset` | Action token that resets a child Database to its parent's current head in place. |
+| `spec.parameters.restore` | Action object with `id`, `source`, optional `at`, and optional `preserveAs` for PEAT in-place restore. |
 
 The provider writes this PEAT shape:
 
@@ -76,6 +78,12 @@ spec:
     retryMove: <optional token>
     moveBack: <optional token>
     rollover: <optional token>
+    reset: <optional request token>
+    restore:
+      id: <operation id>
+      source: <this Instance or a PEAT-preserved copy>
+      at: <required for self-history>
+      preserveAs: <optional retained Database name>
   keepOldFor: <optional duration>
   moveVerify: <counts or full>
   rollover:
@@ -158,6 +166,10 @@ Admission and pre-sync validation guarantee:
 - a rollover token is non-empty when present.
 - autoscaling bounds are both present or both absent, positive Kubernetes
   quantities, and the maximum is not below the minimum.
+- reset is available only for a child; reset and restore cannot be requested
+  together; replicas cannot use either action;
+- a self-history restore names `at`; a retained copy cannot use the source
+  Instance's name.
 
 The provider currently delegates these rules to PEAT:
 
@@ -208,7 +220,9 @@ The connection Secret contains the PEAT login values:
   `move.state`, `move.verify`, `move.rehearsal`, `rollover.requested`,
   `rollover.answered`, `rollover.id`, `rollover.kind`, `rollover.state`,
   `rollover.why`, `rollover.gapMs`, `rollover.sessionsCut`, `autoscale.min`,
-  `autoscale.max`, `scaled`, and applied `step.*` memory facts.
+  `autoscale.max`, `scaled`, applied `step.*` memory facts,
+  `capabilities.repoint`, `reset.requested`,
+  `reset.answered`, `restore.*`, and `repoint.*` operation facts.
 
 Only consume connection values from the OpenEverest connection Secret. Do not
 read the provider's copied PEAT login Secret as a stable public interface.

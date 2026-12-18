@@ -117,6 +117,7 @@ func TestNewDatabaseComputePolicy(t *testing.T) {
 		RolloverAutomatic: boolPointer(false),
 		AutoscaleMin:      "256Mi",
 		AutoscaleMax:      "512Mi",
+		Reset:             "reset-1",
 	})
 	require.NoError(t, err)
 
@@ -180,13 +181,41 @@ func TestNewDatabaseComputePolicy(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, found)
 	assert.Equal(t, "512Mi", autoscaleMax)
+	reset, found, err := unstructured.NestedString(db.Object, "spec", "requests", "reset")
+	require.NoError(t, err)
+	require.True(t, found)
+	assert.Equal(t, "reset-1", reset)
+}
+
+func TestNewDatabaseRestore(t *testing.T) {
+	t.Parallel()
+
+	db, err := newDatabase("orders", "shop", corev1alpha1.ComponentSpec{
+		Version: "19",
+	}, definition.Parameters{
+		Restore: &definition.RestoreRequest{
+			ID:         "restore-1",
+			Source:     "orders",
+			At:         "2026-12-18T08:00:00Z",
+			PreserveAs: "orders-before",
+		},
+	})
+	require.NoError(t, err)
+
+	restore, found, err := unstructured.NestedMap(db.Object, "spec", "requests", "restore")
+	require.NoError(t, err)
+	require.True(t, found)
+	assert.Equal(t, "restore-1", restore["id"])
+	assert.Equal(t, "orders", restore["source"])
+	assert.Equal(t, "2026-12-18T08:00:00Z", restore["at"])
+	assert.Equal(t, "orders-before", restore["preserveAs"])
 }
 
 func TestReadParameters(t *testing.T) {
 	t.Parallel()
 
 	parameters, err := readParameters(&runtime.RawExtension{
-		Raw: []byte(`{"parent":"orders","at":"0/16B6C50","replicaOf":"orders-primary","idleAfter":"5m","closed":true,"pooled":true,"stop":"maintenance-1","keepOldFor":"1d","moveVerify":"full","rehearseMove":"19@trial-1","retryMove":"retry-1","moveBack":"back-1","rollover":"rollover-1","rolloverAutomatic":false,"autoscaleMin":"256Mi","autoscaleMax":"512Mi"}`),
+		Raw: []byte(`{"parent":"orders","at":"0/16B6C50","replicaOf":"orders-primary","idleAfter":"5m","closed":true,"pooled":true,"stop":"maintenance-1","keepOldFor":"1d","moveVerify":"full","rehearseMove":"19@trial-1","retryMove":"retry-1","moveBack":"back-1","rollover":"rollover-1","rolloverAutomatic":false,"autoscaleMin":"256Mi","autoscaleMax":"512Mi","reset":"reset-1","restore":{"id":"restore-1","source":"orders","at":"2026-12-18T08:00:00Z","preserveAs":"orders-before"}}`),
 	})
 	require.NoError(t, err)
 	assert.Equal(t, definition.Parameters{
@@ -206,6 +235,13 @@ func TestReadParameters(t *testing.T) {
 		RolloverAutomatic: boolPointer(false),
 		AutoscaleMin:      "256Mi",
 		AutoscaleMax:      "512Mi",
+		Reset:             "reset-1",
+		Restore: &definition.RestoreRequest{
+			ID:         "restore-1",
+			Source:     "orders",
+			At:         "2026-12-18T08:00:00Z",
+			PreserveAs: "orders-before",
+		},
 	}, parameters)
 }
 
@@ -245,6 +281,8 @@ func TestReadDatabaseStatus(t *testing.T) {
 			"answered": map[string]any{
 				"stop":     "maintenance-1",
 				"rollover": "rollover-1",
+				"reset":    "reset-1",
+				"restore":  "restore-1",
 			},
 			"rollover": map[string]any{
 				"id":          "roll-123",
@@ -254,6 +292,18 @@ func TestReadDatabaseStatus(t *testing.T) {
 				"message":     "promoting standby",
 				"gapMs":       int64(3200),
 				"sessionsCut": int64(2),
+			},
+			"repoint": map[string]any{
+				"kind":         "restore",
+				"request":      "restore-1",
+				"state":        "done",
+				"source":       "orders",
+				"at":           "2026-12-18T08:00:00Z",
+				"fromTimeline": "old-timeline",
+				"toTimeline":   "new-timeline",
+				"lsn":          "0/ABC",
+				"preservedAs":  "orders-before",
+				"message":      "restored",
 			},
 			"move": map[string]any{
 				"state":     "comparing",
@@ -302,6 +352,8 @@ func TestReadDatabaseStatus(t *testing.T) {
 		},
 		AnsweredStop:     "maintenance-1",
 		AnsweredRollover: "rollover-1",
+		AnsweredReset:    "reset-1",
+		AnsweredRestore:  "restore-1",
 		Rollover: peatRolloverStatus{
 			ID:          "roll-123",
 			Kind:        "command",
@@ -310,6 +362,18 @@ func TestReadDatabaseStatus(t *testing.T) {
 			Message:     "promoting standby",
 			GapMs:       3200,
 			SessionsCut: 2,
+		},
+		Repoint: peatRepointStatus{
+			Kind:         "restore",
+			Request:      "restore-1",
+			State:        "done",
+			Source:       "orders",
+			At:           "2026-12-18T08:00:00Z",
+			FromTimeline: "old-timeline",
+			ToTimeline:   "new-timeline",
+			LSN:          "0/ABC",
+			PreservedAs:  "orders-before",
+			Message:      "restored",
 		},
 		Stopping:     "2026-12-16T17:00:00Z",
 		Mode:         "replica",
@@ -422,6 +486,28 @@ func TestReadyWithActiveRollover(t *testing.T) {
 	assert.Equal(t, "2", status.ConnectionDetails.AdditionalProperties["rollover.sessionsCut"])
 }
 
+func TestReadyWithFailedRepoint(t *testing.T) {
+	t.Parallel()
+
+	status := readyWithPeatStatus(controller.ConnectionDetails{
+		AdditionalProperties: map[string]string{},
+	}, peatDatabaseStatus{
+		Awake: boolPointer(true),
+		Repoint: peatRepointStatus{
+			Kind:        "restore",
+			Request:     "restore-2",
+			State:       "recoverable-failure",
+			Message:     "replacement timeline could not be made",
+			PreservedAs: "orders-before",
+		},
+	})
+
+	require.Len(t, status.Problems, 1)
+	assert.Equal(t, "PeatRepointFailed", status.Problems[0].Reason)
+	assert.Equal(t, "recoverable-failure", status.ConnectionDetails.AdditionalProperties["repoint.state"])
+	assert.Equal(t, "orders-before", status.ConnectionDetails.AdditionalProperties["repoint.preservedAs"])
+}
+
 func TestConnectionObjectRequests(t *testing.T) {
 	t.Parallel()
 
@@ -500,6 +586,29 @@ func TestRolloverProgressStatus(t *testing.T) {
 	assert.False(t, pending)
 }
 
+func TestRepointProgressStatus(t *testing.T) {
+	t.Parallel()
+
+	parameters := definition.Parameters{
+		Restore: &definition.RestoreRequest{
+			ID:     "restore-2",
+			Source: "orders",
+			At:     "2026-12-18T08:00:00Z",
+		},
+	}
+	status, pending := repointProgressStatus(parameters, peatDatabaseStatus{
+		AnsweredRestore: "restore-1",
+	})
+	require.True(t, pending)
+	assert.False(t, status.Converged)
+	assert.Equal(t, `waiting for PEAT restore request "restore-2" to be acknowledged`, status.Message)
+
+	_, pending = repointProgressStatus(parameters, peatDatabaseStatus{
+		AnsweredRestore: "restore-2",
+	})
+	assert.False(t, pending)
+}
+
 func TestConnectionDetailsFromSecret(t *testing.T) {
 	t.Parallel()
 
@@ -525,6 +634,7 @@ func TestConnectionDetailsFromSecret(t *testing.T) {
 	assert.Equal(t, "secret", details.Password)
 	assert.Equal(t, "postgres://app:secret@orders.peat-db.svc/app", details.URI)
 	assert.Equal(t, "app", details.AdditionalProperties["database"])
+	assert.Equal(t, "true", details.AdditionalProperties["capabilities.repoint"])
 	assert.Equal(t, "orders-pooled.example.test", details.AdditionalProperties["pooledHost"])
 	assert.Equal(t, "orders-pooled.peat-db.svc", details.AdditionalProperties["pooledServiceHost"])
 	assert.Equal(t, "postgres://app:secret@orders-pooled.example.test/app", details.AdditionalProperties["pooledUrl"])

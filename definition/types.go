@@ -88,4 +88,39 @@ type Parameters struct {
 
 	// +optional
 	AutoscaleMax string `json:"autoscaleMax,omitempty"`
+
+	// Reset asks PEAT to put a child Database back to its parent's current
+	// head. The value is an idempotent request token.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	// +optional
+	Reset string `json:"reset,omitempty"`
+
+	// Restore asks PEAT to replace the existing Database's state in place.
+	// +optional
+	Restore *RestoreRequest `json:"restore,omitempty"`
+}
+
+// RestoreRequest describes one idempotent PEAT in-place restore.
+type RestoreRequest struct {
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	ID string `json:"id"`
+
+	// Source is this Instance or a Database preserved by one of its earlier
+	// in-place restores.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	Source string `json:"source"`
+
+	// At is required when Source is this Instance.
+	// +kubebuilder:validation:MinLength=1
+	// +optional
+	At string `json:"at,omitempty"`
+
+	// PreserveAs keeps the state being replaced under this Database name.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	// +optional
+	PreserveAs string `json:"preserveAs,omitempty"`
 }
