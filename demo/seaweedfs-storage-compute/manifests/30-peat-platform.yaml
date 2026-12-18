@@ -13,10 +13,13 @@ spec:
     defaultPgVersion: 19
     idleAfter: 1m
   objectStore:
-    endpoint: http://seaweedfs-s3-proxy.demo-storage.svc:9000
+    endpoint: https://seaweedfs-s3.demo-storage.svc:8334
     region: us-east-1
     bucket: peat-demo
     credentialsSecret: peat-store
+    ca:
+      configMap: seaweedfs-s3-ca
+      key: ca.crt
   pageservers:
     count: 1
     storage:

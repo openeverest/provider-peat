@@ -22,10 +22,11 @@ spec:
 
               client = boto3.client(
                   "s3",
-                  endpoint_url="http://seaweedfs-s3-proxy.demo-storage.svc:9000",
+                  endpoint_url="https://seaweedfs-s3.demo-storage.svc:8334",
                   region_name="us-east-1",
                   aws_access_key_id=os.environ["AWS_ACCESS_KEY_ID"],
                   aws_secret_access_key=os.environ["AWS_SECRET_ACCESS_KEY"],
+                  verify="/tls/ca.crt",
                   config=Config(s3={"addressing_style": "path"}),
               )
               buckets = [bucket["Name"] for bucket in client.list_buckets()["Buckets"]]
@@ -44,3 +45,14 @@ spec:
                 secretKeyRef:
                   name: seaweedfs-conn
                   key: AWS_SECRET_ACCESS_KEY
+          volumeMounts:
+            - name: tls
+              mountPath: /tls
+              readOnly: true
+      volumes:
+        - name: tls
+          secret:
+            secretName: seaweedfs-conn
+            items:
+              - key: ca.crt
+                path: ca.crt
