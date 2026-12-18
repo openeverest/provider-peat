@@ -124,6 +124,11 @@ publishes its login Secret, the provider writes `orders-conn` and
 `status.connectionSecretRef` on the OpenEverest `Instance`. A PEAT database in
 `Ready` may still be asleep; the first client connection wakes it.
 
+Use the copied connection values with `sslmode=verify-full` and the copied
+`ca.crt`. The provider enforces that mode on direct and pooled URIs and keeps
+the Instance non-Ready when the login material or CA is missing, malformed or
+expired. See [the TLS and credential model](PROVIDER_CONTRACT.md#tls-credentials-and-ca-ownership).
+
 ## Storage and compute separation demo
 
 [`demo/seaweedfs-storage-compute`](demo/seaweedfs-storage-compute/) uses

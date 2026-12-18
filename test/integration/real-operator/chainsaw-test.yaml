@@ -102,6 +102,12 @@ spec:
                 -o jsonpath='{.data.pooledServiceHost}')"
               test -n "$(kubectl -n $NAMESPACE get secret peat-real-conn \
                 -o jsonpath='{.data.pooledUrl}')"
+              kubectl -n $NAMESPACE get secret peat-real-conn \
+                -o jsonpath='{.data.uri}' | base64 -d |
+                grep -q 'sslmode=verify-full'
+              kubectl -n $NAMESPACE get secret peat-real-conn \
+                -o jsonpath='{.data.pooledUrl}' | base64 -d |
+                grep -q 'sslmode=verify-full'
 
     - name: watch-connection-objects
       try:
@@ -148,6 +154,17 @@ spec:
                 sleep 2
               done
 
+              patch=$(jq -cn '{data: {"ca.crt": "not-a-certificate"}}')
+              kubectl -n $NAMESPACE patch configmap "$ca_configmap" \
+                --type=merge \
+                -p "$patch"
+              kubectl -n $NAMESPACE wait instance/peat-real \
+                --for=jsonpath='{.status.conditions[?(@.type=="NeedsAttention")].status}'=True \
+                --timeout=1m
+              current_ca=$(kubectl -n $NAMESPACE get secret peat-real-conn \
+                -o jsonpath='{.data.ca\.crt}' | base64 -d)
+              test "$current_ca" = "$patched_ca"
+
               kubectl -n $NAMESPACE patch secret "$login_secret" \
                 --type=merge \
                 -p '{"stringData":{"username":"app"}}'
@@ -155,6 +172,9 @@ spec:
               kubectl -n $NAMESPACE patch configmap "$ca_configmap" \
                 --type=merge \
                 -p "$patch"
+              kubectl -n $NAMESPACE wait instance/peat-real \
+                --for=condition=Ready \
+                --timeout=1m
               kubectl -n peat-system scale deployment peat-operator --replicas=1
               kubectl -n peat-system rollout status deployment/peat-operator --timeout=2m
 
@@ -168,6 +188,14 @@ spec:
               kubectl -n $NAMESPACE wait pod/peat-client \
                 --for=condition=Ready \
                 --timeout=2m
+              kubectl -n $NAMESPACE exec pod/peat-client -- psql \
+                -v ON_ERROR_STOP=1 -Atc 'show ssl' | grep -q '^on$'
+              if kubectl -n $NAMESPACE exec pod/peat-client -- sh -ceu \
+                'printf "not a certificate\n" > /tmp/not-a-ca.pem; PGSSLROOTCERT=/tmp/not-a-ca.pem psql -v ON_ERROR_STOP=1 -Atc "select 1"' \
+                >/dev/null 2>&1; then
+                echo "verify-full accepted an invalid CA" >&2
+                exit 1
+              fi
               kubectl -n $NAMESPACE exec pod/peat-client -- psql \
                 -v ON_ERROR_STOP=1 -Atc \
                 'create table roadmap_health (id integer primary key); insert into roadmap_health select generate_series(1, 1000);'
