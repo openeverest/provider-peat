@@ -47,7 +47,7 @@ spec:
                 --from-literal=url=postgres://app:secret@test-instance.peat-db.svc/app \
                 --dry-run=client -o yaml | kubectl apply -f -
               kubectl -n $NAMESPACE create configmap peat-ca \
-                --from-file=ca.crt=test/integration/core/ca.crt \
+                --from-file=ca.crt="$PROVIDER_ROOT_PATH/test/integration/core/ca.crt" \
                 --dry-run=client -o yaml | kubectl apply -f -
               kubectl -n $NAMESPACE patch database/test-instance --subresource=status \
                 --type=merge -p '{"status":{"phase":"Ready","loginSecret":"test-instance-login","caConfigMap":"peat-ca","observedGeneration":1}}'
