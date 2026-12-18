@@ -101,6 +101,13 @@ provider are warned in the same way:
 - `spec.userSecretRef`;
 - `spec.monitoring`.
 
+The recovery design for these backup and data-source fields is documented in
+[`RECOVERY_DESIGN.md`](RECOVERY_DESIGN.md). A PEAT Backup is a pinned
+copy-on-write recovery timeline, not a physical dataset copy. Implementation is
+blocked until OpenEverest supports provider-managed native history without a
+duplicated BackupStorage and PEAT releases declarative recovery-window/status
+fields.
+
 Compatibility warnings are not a support promise. A field moves from this list
 to the reconciled contract only when implementation, schema validation, status,
 documentation, and end-to-end tests are added.
