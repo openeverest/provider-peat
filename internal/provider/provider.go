@@ -612,8 +612,9 @@ func connectionDetailsFromSecret(secret *corev1.Secret) controller.ConnectionDet
 		Password: value("password"),
 		URI:      value("url"),
 		AdditionalProperties: map[string]string{
-			"database":    value("dbname"),
-			"serviceHost": value("serviceHost"),
+			"database":             value("dbname"),
+			"serviceHost":          value("serviceHost"),
+			"capabilities.repoint": "true",
 		},
 	}
 	for _, key := range []string{"pooledHost", "pooledServiceHost", "pooledUrl"} {

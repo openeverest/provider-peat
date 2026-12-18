@@ -220,7 +220,8 @@ The connection Secret contains the PEAT login values:
   `move.state`, `move.verify`, `move.rehearsal`, `rollover.requested`,
   `rollover.answered`, `rollover.id`, `rollover.kind`, `rollover.state`,
   `rollover.why`, `rollover.gapMs`, `rollover.sessionsCut`, `autoscale.min`,
-  `autoscale.max`, `scaled`, applied `step.*` memory facts, `reset.requested`,
+  `autoscale.max`, `scaled`, applied `step.*` memory facts,
+  `capabilities.repoint`, `reset.requested`,
   `reset.answered`, `restore.*`, and `repoint.*` operation facts.
 
 Only consume connection values from the OpenEverest connection Secret. Do not

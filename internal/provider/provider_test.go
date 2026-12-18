@@ -634,6 +634,7 @@ func TestConnectionDetailsFromSecret(t *testing.T) {
 	assert.Equal(t, "secret", details.Password)
 	assert.Equal(t, "postgres://app:secret@orders.peat-db.svc/app", details.URI)
 	assert.Equal(t, "app", details.AdditionalProperties["database"])
+	assert.Equal(t, "true", details.AdditionalProperties["capabilities.repoint"])
 	assert.Equal(t, "orders-pooled.example.test", details.AdditionalProperties["pooledHost"])
 	assert.Equal(t, "orders-pooled.peat-db.svc", details.AdditionalProperties["pooledServiceHost"])
 	assert.Equal(t, "postgres://app:secret@orders-pooled.example.test/app", details.AdditionalProperties["pooledUrl"])
