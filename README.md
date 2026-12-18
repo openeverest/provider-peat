@@ -24,6 +24,8 @@ configuration.
 - Read replicas through `spec.parameters.replicaOf`.
 - Controlled PostgreSQL major moves with rehearsal, retry and retained-old-copy
   controls.
+- Optional transaction-pooled connections through PEAT PgBouncer, with direct
+  and pooled endpoints both published when enabled.
 - PEAT lifecycle status (`Creating`, `Ready`, `Closed`, `Moving`, `Failed`),
   including sleeping compute, applied PostgreSQL version, memory and resize
   state.
@@ -102,6 +104,7 @@ spec:
           memory: 1Gi
   parameters:
     idleAfter: 30m
+    # pooled: true
     # closed: true
     # stop: maintenance-1
 ```

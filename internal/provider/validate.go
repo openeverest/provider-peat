@@ -117,6 +117,13 @@ func (p *Provider) Validate(in controller.ValidationInput) controller.Validation
 			"PEAT replicas cannot move back independently of their primary",
 		))
 	}
+	if parameters.Pooled && parameters.ReplicaOf != "" {
+		errs = append(errs, field.Invalid(
+			field.NewPath("spec", "parameters", "pooled"),
+			parameters.Pooled,
+			"PEAT pooled addresses are not available for read replicas",
+		))
+	}
 	if parameters.RehearseMove != "" {
 		target, err := rehearsalTarget(parameters.RehearseMove)
 		current, hasCurrent := instancePostgresVersion(in.Instance)

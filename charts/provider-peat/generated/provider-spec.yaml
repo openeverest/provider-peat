@@ -53,6 +53,9 @@ spec:
           maxLength: 253
           minLength: 1
           type: string
+        pooled:
+          description: Pooled enables PEAT's transaction-pooled PostgreSQL address.
+          type: boolean
         rehearseMove:
           description: |-
             RehearseMove asks PEAT to copy and compare a newer PostgreSQL version
@@ -147,6 +150,13 @@ spec:
                     min: 0.25
               groupType: line
               uiType: group
+            pooled:
+              fieldParams:
+                defaultValue: false
+                helperText: Expose PEAT's transaction-pooled address. Use the direct connection for session state, locks, dumps and logical replication.
+                label: Pooled connection
+              path: spec.parameters.pooled
+              uiType: toggle
             stop:
               fieldParams:
                 helperText: Change this value to ask PEAT to stop again. The next client connection wakes it.

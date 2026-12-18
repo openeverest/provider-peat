@@ -88,10 +88,18 @@ spec:
                 -o jsonpath='{.spec.keepOldFor}')" = 30s
               test "$(kubectl -n $NAMESPACE get database peat-real \
                 -o jsonpath='{.spec.moveVerify}')" = full
+              test "$(kubectl -n $NAMESPACE get database peat-real \
+                -o jsonpath='{.spec.pooled}')" = true
               login_secret=$(kubectl -n $NAMESPACE get database peat-real \
                 -o jsonpath='{.status.loginSecret}')
               test -n "$(kubectl -n $NAMESPACE get secret "$login_secret" \
                 -o jsonpath='{.data.pooledHost}')"
+              test -n "$(kubectl -n $NAMESPACE get secret peat-real-conn \
+                -o jsonpath='{.data.pooledHost}')"
+              test -n "$(kubectl -n $NAMESPACE get secret peat-real-conn \
+                -o jsonpath='{.data.pooledServiceHost}')"
+              test -n "$(kubectl -n $NAMESPACE get secret peat-real-conn \
+                -o jsonpath='{.data.pooledUrl}')"
 
     - name: watch-connection-objects
       try:
@@ -162,6 +170,12 @@ spec:
                 -v ON_ERROR_STOP=1 -Atc \
                 'create table roadmap_health (id integer primary key); insert into roadmap_health select generate_series(1, 1000);'
               count=$(kubectl -n $NAMESPACE exec pod/peat-client -- psql \
+                -v ON_ERROR_STOP=1 -Atc 'select count(*) from roadmap_health')
+              test "$count" = 1000
+              pooled_host=$(kubectl -n $NAMESPACE get secret peat-real-conn \
+                -o jsonpath='{.data.pooledServiceHost}' | base64 -d)
+              count=$(kubectl -n $NAMESPACE exec pod/peat-client -- \
+                env PGHOST="$pooled_host" psql \
                 -v ON_ERROR_STOP=1 -Atc 'select count(*) from roadmap_health')
               test "$count" = 1000
               desired=$(kubectl -n $NAMESPACE get instance peat-real \

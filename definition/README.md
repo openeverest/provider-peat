@@ -60,7 +60,8 @@ Helm chart template    ──▶  .Files.Get "generated/provider-spec.yaml"
 Run `make generate` to regenerate all generated files.
 
 This MVP deliberately models PEAT's `pgVersion`, branch parameters, compute
-memory/idle policy, and explicit stop/close state. The PEAT `Platform`,
+memory/idle policy, explicit stop/close state, and opt-in pooled connection
+mode. The PEAT `Platform`,
 node-local storage, and S3 credentials remain cluster-level prerequisites. See
 [`../PROVIDER_CONTRACT.md`](../PROVIDER_CONTRACT.md) before exposing another
 PEAT field through the provider.

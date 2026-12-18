@@ -42,6 +42,7 @@ The chart installs the provider only. It does not install PEAT, create a
 | `spec.parameters.replicaOf` | Optional same-namespace primary Instance to replicate. A replica is read-only and cannot be combined with `parent` or `at`. |
 | `spec.parameters.idleAfter` | Optional per-Database idle duration overriding the PEAT Platform default. Uses PEAT's `s`, `m`, `h`, or `d` duration format. |
 | `spec.parameters.closed` | Optional durable state. `true` closes the PEAT Database and refuses new connections; `false` or omission reopens it. |
+| `spec.parameters.pooled` | Optional PEAT PgBouncer transaction-pooled address. Omitted/`false` explicitly disables pooling for the PEAT Database; `true` is refused for read replicas. |
 | `spec.parameters.stop` | Optional one-shot request token. A changed token asks PEAT to stop the compute; keeping the token does not stop a later wake. |
 | `spec.parameters.keepOldFor` | How long PEAT retains the old stopped PostgreSQL copy after a major move. |
 | `spec.parameters.moveVerify` | PEAT move comparison mode: `counts` or `full`. |
@@ -64,6 +65,7 @@ spec:
   replicaOf: <optional primary name>
   idleAfter: <optional duration>
   closed: true # only when requested
+  pooled: true # only when requested
   requests:
     stop: <optional request token>
     rehearseMove: <optional version@token>
@@ -185,6 +187,8 @@ The connection Secret contains the PEAT login values:
 - `password`;
 - `uri`;
 - additional `database`, `serviceHost`, and, when published, `ca.crt`.
+- additional `pooled` status plus `pooledHost`, `pooledServiceHost`, and
+  `pooledUrl` only when pooled connections are enabled and published by PEAT.
 - additional status facts when PEAT publishes them: `awake`, `pgVersion`,
   `memory.request`, `memory.limit`, `resize`, `stop.requested`,
   `stop.answered`, `mode`, `readOnly`, `replicaOf`, `move.from`, `move.to`,

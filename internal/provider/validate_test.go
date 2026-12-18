@@ -131,6 +131,18 @@ func TestValidateMoveParameters(t *testing.T) {
 	assert.Empty(t, result.Errors)
 }
 
+func TestValidateRejectsPoolingForReplica(t *testing.T) {
+	t.Parallel()
+
+	instance := &corev1alpha1.Instance{Spec: corev1alpha1.InstanceSpec{
+		Parameters: &runtime.RawExtension{Raw: []byte(`{"replicaOf":"orders","pooled":true}`)},
+	}}
+
+	result := New().Validate(controller.ValidationInput{Instance: instance})
+	require.Len(t, result.Errors, 1)
+	assert.Equal(t, "spec.parameters.pooled", result.Errors[0].Field)
+}
+
 func TestValidateRejectsCreationSourceTransition(t *testing.T) {
 	t.Parallel()
 
