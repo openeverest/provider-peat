@@ -701,7 +701,8 @@ spec:
               kubectl -n $NAMESPACE exec pod/peat-client -- psql \
                 -v ON_ERROR_STOP=1 -Atc \
                 'create table restore_probe (id integer primary key); insert into restore_probe values (1)'
-              restore_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+              restore_at=$(kubectl -n $NAMESPACE exec pod/peat-client -- psql \
+                -v ON_ERROR_STOP=1 -Atc 'select pg_current_wal_lsn()')
               sleep 2
               kubectl -n $NAMESPACE exec pod/peat-client -- psql \
                 -v ON_ERROR_STOP=1 -Atc 'insert into restore_probe values (2)'
