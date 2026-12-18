@@ -2,7 +2,14 @@ package provider
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
+	"math/big"
 	"testing"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -612,7 +619,7 @@ func TestRepointProgressStatus(t *testing.T) {
 func TestConnectionDetailsFromSecret(t *testing.T) {
 	t.Parallel()
 
-	details := connectionDetailsFromSecret(&corev1.Secret{
+	details, err := connectionDetailsFromSecret(&corev1.Secret{
 		Data: map[string][]byte{
 			"username":          []byte("app"),
 			"password":          []byte("secret"),
@@ -620,24 +627,93 @@ func TestConnectionDetailsFromSecret(t *testing.T) {
 			"host":              []byte("db.example.test"),
 			"serviceHost":       []byte("orders.peat-db.svc"),
 			"port":              []byte("5432"),
-			"url":               []byte("postgres://app:secret@orders.peat-db.svc/app"),
+			"url":               []byte("postgres://app:secret@orders.peat-db.svc/app?connect_timeout=10"),
 			"pooledHost":        []byte("orders-pooled.example.test"),
 			"pooledServiceHost": []byte("orders-pooled.peat-db.svc"),
-			"pooledUrl":         []byte("postgres://app:secret@orders-pooled.example.test/app"),
+			"pooledUrl":         []byte("postgres://app:secret@orders-pooled.example.test/app?sslmode=require"),
 		},
-	})
+	}, true)
+	require.NoError(t, err)
 
 	assert.Equal(t, "postgresql", details.Type)
 	assert.Equal(t, "orders.peat-db.svc", details.Host)
 	assert.Equal(t, "5432", details.Port)
 	assert.Equal(t, "app", details.Username)
 	assert.Equal(t, "secret", details.Password)
-	assert.Equal(t, "postgres://app:secret@orders.peat-db.svc/app", details.URI)
+	assert.Equal(t, "postgres://app:secret@orders.peat-db.svc/app?connect_timeout=10&sslmode=verify-full", details.URI)
 	assert.Equal(t, "app", details.AdditionalProperties["database"])
 	assert.Equal(t, "true", details.AdditionalProperties["capabilities.repoint"])
 	assert.Equal(t, "orders-pooled.example.test", details.AdditionalProperties["pooledHost"])
 	assert.Equal(t, "orders-pooled.peat-db.svc", details.AdditionalProperties["pooledServiceHost"])
-	assert.Equal(t, "postgres://app:secret@orders-pooled.example.test/app", details.AdditionalProperties["pooledUrl"])
+	assert.Equal(t, "postgres://app:secret@orders-pooled.example.test/app?sslmode=verify-full", details.AdditionalProperties["pooledUrl"])
+}
+
+func TestConnectionDetailsRejectIncompleteOrInsecureSecret(t *testing.T) {
+	t.Parallel()
+
+	secret := &corev1.Secret{Data: map[string][]byte{
+		"username":    []byte("app"),
+		"password":    []byte("secret"),
+		"dbname":      []byte("app"),
+		"host":        []byte("orders.peat-db.svc"),
+		"serviceHost": []byte("orders.peat-db.svc"),
+		"port":        []byte("5432"),
+	}}
+	_, err := connectionDetailsFromSecret(secret, false)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "missing url")
+
+	secret.Data["url"] = []byte("https://orders.peat-db.svc/app")
+	_, err = connectionDetailsFromSecret(secret, false)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "postgres")
+
+	secret.Data["url"] = []byte("postgres://app:super-secret@orders.peat-db.svc/%zz")
+	_, err = connectionDetailsFromSecret(secret, false)
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), "super-secret")
+
+	secret.Data["url"] = []byte("postgres://orders.peat-db.svc/app")
+	secret.Data["pooledHost"] = []byte("orders-pooled.peat-db.svc")
+	_, err = connectionDetailsFromSecret(secret, true)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "missing pooledServiceHost")
+}
+
+func TestValidateCAPEM(t *testing.T) {
+	t.Parallel()
+
+	now := time.Now().UTC()
+	valid := testCAPEM(t, now.Add(-time.Hour), now.Add(time.Hour))
+	require.NoError(t, validateCAPEM(valid, now))
+	require.NoError(t, validateCAPEM(append(valid, []byte("\n# rotated by PEAT\n")...), now))
+
+	expired := testCAPEM(t, now.Add(-2*time.Hour), now.Add(-time.Hour))
+	err := validateCAPEM(expired, now)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "valid now")
+
+	err = validateCAPEM([]byte("not-a-certificate"), now)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "no certificate")
+}
+
+func testCAPEM(t *testing.T, notBefore, notAfter time.Time) []byte {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 1024)
+	require.NoError(t, err)
+	template := &x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{CommonName: "PEAT test CA"},
+		NotBefore:             notBefore,
+		NotAfter:              notAfter,
+		IsCA:                  true,
+		BasicConstraintsValid: true,
+		KeyUsage:              x509.KeyUsageCertSign,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	require.NoError(t, err)
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
 }
 
 func boolPointer(value bool) *bool {

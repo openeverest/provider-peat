@@ -183,6 +183,45 @@ Do not assume that OpenEverest admission is a substitute for PEAT status.
 Customers must observe `Instance.status`, PEAT `Database.status`, and the
 connection Secret.
 
+## TLS, credentials and CA ownership
+
+There are two independent trust domains:
+
+1. **Client PostgreSQL TLS.** PEAT creates the login Secret named by
+   `Database.status.loginSecret` and publishes the client CA in the
+   ConfigMap named by `Database.status.caConfigMap`. The login Secret owns the
+   database user, password, host, port, database name, direct and pooled URLs,
+   and connection identity. The CA ConfigMap owns the public trust anchor only.
+2. **Platform object-store TLS.** `Platform.spec.objectStore.ca` is a separate
+   Platform-level trust input for PEAT's S3 client. It is not copied into an
+   OpenEverest database connection Secret.
+
+The provider reads the PEAT login Secret and client CA, validates that the
+required values and a currently valid CA certificate are present, and writes a
+new OpenEverest connection Secret named `<Instance>-conn`. The copied Secret is
+the public connection interface; the PEAT login Secret remains an internal
+implementation object. The provider never writes passwords or CA data to logs,
+events, errors, conditions or diagnostics.
+
+The provider normalizes every PostgreSQL URI it publishes to
+`sslmode=verify-full`, including the optional pooled URI. `sslmode=require`,
+an omitted mode, or a non-PostgreSQL URI is never published. Consumers must
+also set the CA supplied as `ca.crt` (for example, `PGSSLROOTCERT`) and trust
+that the hostname used to connect is the one in the certificate.
+
+| Failure | OpenEverest result |
+|---|---|
+| PEAT login Secret is absent or incomplete | Instance remains Progressing with `PeatTLSInvalid`; no incomplete connection Secret is published as Ready |
+| PEAT CA ConfigMap or `ca.crt` is absent | Instance remains Progressing/unavailable with the missing trust input named |
+| `ca.crt` contains no currently valid CA certificate | Instance remains Progressing/unavailable with `PeatTLSInvalid` and a non-secret reason |
+| PEAT rotates the login Secret or CA | the owner-reference watch reconciles the OpenEverest connection Secret |
+| client certificate/hostname verification fails | clients reject the connection; the provider never falls back to `require`, `prefer` or plaintext |
+
+PEAT performs the certificate issuance and rotation. The provider does not
+generate database credentials or CA keys and does not copy either into a
+Platform-level object-store Secret. A PEM bundle may contain historical CAs;
+it is accepted while at least one CA is valid now.
+
 ## Status and connection contract
 
 PEAT status maps as follows:
@@ -210,10 +249,11 @@ The connection Secret contains the PEAT login values:
 - `port`;
 - `username`;
 - `password`;
-- `uri`;
+- `uri`, normalized to `sslmode=verify-full`;
 - additional `database`, `serviceHost`, and, when published, `ca.crt`.
 - additional `pooled` status plus `pooledHost`, `pooledServiceHost`, and
-  `pooledUrl` only when pooled connections are enabled and published by PEAT.
+  `pooledUrl` with `sslmode=verify-full` only when pooled connections are
+  enabled and published by PEAT.
 - additional status facts when PEAT publishes them: `awake`, `pgVersion`,
   `memory.request`, `memory.limit`, `resize`, `stop.requested`,
   `stop.answered`, `mode`, `readOnly`, `replicaOf`, `move.from`, `move.to`,
@@ -256,7 +296,8 @@ the combined OpenEverest, PEAT, and Kubernetes matrix.
 - node labels, PEAT storage class selection, and disk encryption;
 - CPU resources, storage sizing, service exposure, or custom images;
 - backup schedules, Backup/Restore CRs, and recovery-window reporting;
-- in-place restore;
+- Backup/DataSource-backed restore (explicit in-place reset/restore actions
+  are supported separately);
 - OpenEverest monitoring integrations;
 - provider-level PostgreSQL encryption or KMS.
 

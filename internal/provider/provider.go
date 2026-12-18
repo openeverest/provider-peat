@@ -2,9 +2,13 @@ package provider
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
+	"net/url"
 	"strconv"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -334,31 +338,32 @@ func (p *Provider) readyStatus(c *controller.Context, status peatDatabaseStatus)
 	login := &corev1.Secret{}
 	if err := c.Get(login, loginSecretName); err != nil {
 		if apierrors.IsNotFound(err) {
-			return controller.Progressing("waiting for PEAT login Secret"), nil
+			return tlsStatus("waiting for PEAT login Secret"), nil
 		}
 		return controller.Status{}, fmt.Errorf("get PEAT login Secret %q: %w", loginSecretName, err)
 	}
 
-	details := connectionDetailsFromSecret(login)
+	details, err := connectionDetailsFromSecret(login, parameters.Pooled)
+	if err != nil {
+		message := fmt.Sprintf("PEAT login Secret %q cannot provide secure connection details: %v", loginSecretName, err)
+		return tlsStatus(message), nil
+	}
 	details.AdditionalProperties["pooled"] = strconv.FormatBool(parameters.Pooled)
-	if !parameters.Pooled {
-		delete(details.AdditionalProperties, "pooledHost")
-		delete(details.AdditionalProperties, "pooledServiceHost")
-		delete(details.AdditionalProperties, "pooledUrl")
+	if status.CAConfigMap == "" {
+		return tlsStatus("PEAT did not publish its CA ConfigMap"), nil
 	}
-	var ca *corev1.ConfigMap
-	if status.CAConfigMap != "" {
-		ca = &corev1.ConfigMap{}
-		if err := c.Get(ca, status.CAConfigMap); err != nil {
-			if apierrors.IsNotFound(err) {
-				return controller.Progressing("waiting for PEAT CA ConfigMap"), nil
-			}
-			return controller.Status{}, fmt.Errorf("get PEAT CA ConfigMap %q: %w", status.CAConfigMap, err)
+	ca := &corev1.ConfigMap{}
+	if err := c.Get(ca, status.CAConfigMap); err != nil {
+		if apierrors.IsNotFound(err) {
+			return tlsStatus("waiting for PEAT CA ConfigMap"), nil
 		}
-		if certificate := ca.Data["ca.crt"]; certificate != "" {
-			details.AdditionalProperties["ca.crt"] = certificate
-		}
+		return controller.Status{}, fmt.Errorf("get PEAT CA ConfigMap %q: %w", status.CAConfigMap, err)
 	}
+	certificate := ca.Data["ca.crt"]
+	if err := validateCAPEM([]byte(certificate), time.Now()); err != nil {
+		return tlsStatus(fmt.Sprintf("PEAT CA ConfigMap %q is unusable: %v", status.CAConfigMap, err)), nil
+	}
+	details.AdditionalProperties["ca.crt"] = certificate
 	if parameters.Stop != "" {
 		details.AdditionalProperties["stop.requested"] = parameters.Stop
 	}
@@ -596,9 +601,21 @@ func repointProgressStatus(parameters definition.Parameters, status peatDatabase
 	}
 }
 
-func connectionDetailsFromSecret(secret *corev1.Secret) controller.ConnectionDetails {
+func connectionDetailsFromSecret(
+	secret *corev1.Secret,
+	pooled bool,
+) (controller.ConnectionDetails, error) {
 	value := func(key string) string {
 		return string(secret.Data[key])
+	}
+	for _, key := range []string{"host", "port", "username", "password", "dbname", "url"} {
+		if value(key) == "" {
+			return controller.ConnectionDetails{}, fmt.Errorf("missing %s", key)
+		}
+	}
+	uri, err := verifyFullURI(value("url"))
+	if err != nil {
+		return controller.ConnectionDetails{}, err
 	}
 	host := value("serviceHost")
 	if host == "" {
@@ -610,19 +627,84 @@ func connectionDetailsFromSecret(secret *corev1.Secret) controller.ConnectionDet
 		Port:     value("port"),
 		Username: value("username"),
 		Password: value("password"),
-		URI:      value("url"),
+		URI:      uri,
 		AdditionalProperties: map[string]string{
 			"database":             value("dbname"),
 			"serviceHost":          value("serviceHost"),
 			"capabilities.repoint": "true",
 		},
 	}
-	for _, key := range []string{"pooledHost", "pooledServiceHost", "pooledUrl"} {
-		if pooled := value(key); pooled != "" {
-			details.AdditionalProperties[key] = pooled
+	if pooled {
+		for _, key := range []string{"pooledHost", "pooledServiceHost", "pooledUrl"} {
+			if value(key) == "" {
+				return controller.ConnectionDetails{}, fmt.Errorf("missing %s", key)
+			}
+		}
+		pooledURI, err := verifyFullURI(value("pooledUrl"))
+		if err != nil {
+			return controller.ConnectionDetails{}, fmt.Errorf("pooled URL: %w", err)
+		}
+		details.AdditionalProperties["pooledHost"] = value("pooledHost")
+		details.AdditionalProperties["pooledServiceHost"] = value("pooledServiceHost")
+		details.AdditionalProperties["pooledUrl"] = pooledURI
+	}
+	return details, nil
+}
+
+func verifyFullURI(raw string) (string, error) {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "", fmt.Errorf("invalid URL")
+	}
+	if u.Scheme != "postgres" && u.Scheme != "postgresql" {
+		return "", fmt.Errorf("URL must use postgres or postgresql scheme")
+	}
+	if u.Hostname() == "" {
+		return "", fmt.Errorf("URL has no host")
+	}
+	query := u.Query()
+	query.Set("sslmode", "verify-full")
+	u.RawQuery = query.Encode()
+	return u.String(), nil
+}
+
+func validateCAPEM(contents []byte, now time.Time) error {
+	remaining := contents
+	found := false
+	valid := false
+	for len(remaining) != 0 {
+		block, rest := pem.Decode(remaining)
+		if block == nil {
+			break
+		}
+		remaining = rest
+		if block.Type != "CERTIFICATE" {
+			return fmt.Errorf("ca.crt contains a non-certificate PEM block")
+		}
+		found = true
+		certificate, err := x509.ParseCertificate(block.Bytes)
+		if err != nil {
+			return fmt.Errorf("ca.crt contains an invalid certificate")
+		}
+		if certificate.IsCA &&
+			!certificate.NotBefore.After(now) &&
+			!certificate.NotAfter.Before(now) {
+			valid = true
 		}
 	}
-	return details
+	if !found {
+		return fmt.Errorf("ca.crt contains no certificate")
+	}
+	if !valid {
+		return fmt.Errorf("ca.crt has no CA certificate valid now")
+	}
+	return nil
+}
+
+func tlsStatus(message string) controller.Status {
+	return controller.Progressing(message).
+		WithUnavailable("ConnectionDetailsUnavailable", message).
+		WithProblem("PeatTLSInvalid", message)
 }
 
 type peatDatabaseStatus struct {
