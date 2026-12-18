@@ -22,6 +22,8 @@ configuration.
 - Per-Instance compute memory requests/limits and idle timeout.
 - Explicit one-shot stop requests and durable close/open state.
 - Read replicas through `spec.parameters.replicaOf`.
+- Controlled PostgreSQL major moves with rehearsal, retry and retained-old-copy
+  controls.
 - PEAT lifecycle status (`Creating`, `Ready`, `Closed`, `Moving`, `Failed`),
   including sleeping compute, applied PostgreSQL version, memory and resize
   state.
@@ -31,7 +33,7 @@ configuration.
 - Owner-reference cleanup when an `Instance` is deleted.
 
 It does not expose CPU sizing, storage sizing, backups, restore,
-monitoring, or PEAT move controls. Branching is available through the
+monitoring. Branching is available through the
 provider's instance-wide `parent` and optional `at` parameters for integration
 with the OpenEverest branching plugin. Replication uses `replicaOf`.
 

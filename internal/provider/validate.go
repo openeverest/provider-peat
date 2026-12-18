@@ -1,6 +1,10 @@
 package provider
 
 import (
+	"fmt"
+	"strconv"
+	"strings"
+
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 
@@ -87,7 +91,57 @@ func (p *Provider) Validate(in controller.ValidationInput) controller.Validation
 				))
 			}
 		}
+		oldVersion, oldOK := instancePostgresVersion(in.Old)
+		newVersion, newOK := instancePostgresVersion(in.Instance)
+		versionPath := field.NewPath("spec", "components").Key(common.ComponentEngine).Child("version")
+		switch {
+		case oldOK && newOK && newVersion < oldVersion:
+			errs = append(errs, field.Invalid(
+				versionPath,
+				strconv.Itoa(newVersion),
+				"PostgreSQL versions cannot be lowered; use a PEAT moveBack request only while the old copy is retained",
+			))
+		case oldOK && newOK && newVersion > oldVersion && parameters.ReplicaOf != "":
+			errs = append(errs, field.Invalid(
+				versionPath,
+				strconv.Itoa(newVersion),
+				"PEAT replicas inherit their primary version and cannot be moved independently",
+			))
+		}
 	}
+
+	if parameters.MoveBack != "" && parameters.ReplicaOf != "" {
+		errs = append(errs, field.Invalid(
+			field.NewPath("spec", "parameters", "moveBack"),
+			parameters.MoveBack,
+			"PEAT replicas cannot move back independently of their primary",
+		))
+	}
+	if parameters.RehearseMove != "" {
+		target, err := rehearsalTarget(parameters.RehearseMove)
+		current, hasCurrent := instancePostgresVersion(in.Instance)
+		switch {
+		case err != nil:
+			errs = append(errs, field.Invalid(
+				field.NewPath("spec", "parameters", "rehearseMove"),
+				parameters.RehearseMove,
+				err.Error(),
+			))
+		case target != 18 && target != 19:
+			errs = append(errs, field.Invalid(
+				field.NewPath("spec", "parameters", "rehearseMove"),
+				parameters.RehearseMove,
+				"target version must be one of 18 or 19",
+			))
+		case hasCurrent && target <= current:
+			errs = append(errs, field.Invalid(
+				field.NewPath("spec", "parameters", "rehearseMove"),
+				parameters.RehearseMove,
+				"target version must be newer than the requested PostgreSQL version",
+			))
+		}
+	}
+
 	engine, ok := in.Instance.Spec.Components[common.ComponentEngine]
 	if ok {
 		errs = append(errs, validateEngineMemory(
@@ -100,6 +154,31 @@ func (p *Provider) Validate(in controller.ValidationInput) controller.Validation
 		Errors:   errs,
 		Warnings: ignoredFieldWarnings(in.Instance),
 	}
+}
+
+func instancePostgresVersion(instance *corev1alpha1.Instance) (int, bool) {
+	if instance == nil {
+		return 0, false
+	}
+	component, ok := instance.Spec.Components[common.ComponentEngine]
+	if !ok {
+		return 0, false
+	}
+	value := component.Version
+	if value == "" {
+		value = instance.Spec.Version
+	}
+	version, err := strconv.Atoi(value)
+	return version, err == nil
+}
+
+func rehearsalTarget(request string) (int, error) {
+	versionText, _, _ := strings.Cut(request, "@")
+	version, err := strconv.Atoi(versionText)
+	if err != nil {
+		return 0, fmt.Errorf("must start with a PostgreSQL version and optional @token")
+	}
+	return version, nil
 }
 
 func ignoredFieldWarnings(instance *corev1alpha1.Instance) []string {

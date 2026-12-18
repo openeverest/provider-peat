@@ -5,13 +5,13 @@ metadata:
 spec:
   providerRef:
     name: peat
-  version: "19"
+  version: "18"
   topology:
     type: single
   components:
     engine:
       type: postgresql
-      version: "19"
+      version: "18"
       resources:
         requests:
           memory: 256Mi
@@ -19,3 +19,5 @@ spec:
           memory: 512Mi
   parameters:
     idleAfter: 1m
+    keepOldFor: 30s
+    moveVerify: full

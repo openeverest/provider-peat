@@ -1,0 +1,20 @@
+apiVersion: core.openeverest.io/v1alpha1
+kind: Instance
+metadata:
+  name: move-controls
+spec:
+  providerRef:
+    name: peat
+  version: "18"
+  topology:
+    type: single
+  components:
+    engine:
+      type: postgresql
+      version: "18"
+  parameters:
+    keepOldFor: 30s
+    moveVerify: full
+    rehearseMove: 19@trial-1
+    retryMove: retry-1
+    moveBack: back-1

@@ -43,6 +43,11 @@ The chart installs the provider only. It does not install PEAT, create a
 | `spec.parameters.idleAfter` | Optional per-Database idle duration overriding the PEAT Platform default. Uses PEAT's `s`, `m`, `h`, or `d` duration format. |
 | `spec.parameters.closed` | Optional durable state. `true` closes the PEAT Database and refuses new connections; `false` or omission reopens it. |
 | `spec.parameters.stop` | Optional one-shot request token. A changed token asks PEAT to stop the compute; keeping the token does not stop a later wake. |
+| `spec.parameters.keepOldFor` | How long PEAT retains the old stopped PostgreSQL copy after a major move. |
+| `spec.parameters.moveVerify` | PEAT move comparison mode: `counts` or `full`. |
+| `spec.parameters.rehearseMove` | One-shot copy-and-compare request for a newer PostgreSQL version without switching. |
+| `spec.parameters.retryMove` | One-shot retry token for a failed real move. |
+| `spec.parameters.moveBack` | One-shot token for PEAT to return to the retained old copy when safe. |
 
 The provider writes this PEAT shape:
 
@@ -61,6 +66,11 @@ spec:
   closed: true # only when requested
   requests:
     stop: <optional request token>
+    rehearseMove: <optional version@token>
+    retryMove: <optional token>
+    moveBack: <optional token>
+  keepOldFor: <optional duration>
+  moveVerify: <counts or full>
   memory:
     request: <optional quantity>
     limit: <optional quantity>
@@ -129,6 +139,8 @@ Admission and pre-sync validation guarantee:
 - `replicaOf` is not combined with `parent` or `at`;
 - `replicaOf` cannot name the Instance itself and creation-source fields are
   immutable after creation;
+- PostgreSQL versions cannot be lowered; a replica cannot move independently of
+  its primary; a rehearsal target must be a supported newer version.
 - an Instance cannot branch from itself.
 - memory requests and limits are positive; a limit is not below its request.
 
@@ -174,8 +186,9 @@ The connection Secret contains the PEAT login values:
 - `uri`;
 - additional `database`, `serviceHost`, and, when published, `ca.crt`.
 - additional status facts when PEAT publishes them: `awake`, `pgVersion`,
-  `memory.request`, `memory.limit`, `resize`, `stop.requested`, and
-  `stop.answered`.
+  `memory.request`, `memory.limit`, `resize`, `stop.requested`,
+  `stop.answered`, `mode`, `readOnly`, `replicaOf`, `move.from`, `move.to`,
+  `move.state`, `move.verify`, and `move.rehearsal`.
 
 Only consume connection values from the OpenEverest connection Secret. Do not
 read the provider's copied PEAT login Secret as a stable public interface.

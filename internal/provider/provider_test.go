@@ -100,9 +100,14 @@ func TestNewDatabaseComputePolicy(t *testing.T) {
 			},
 		},
 	}, definition.Parameters{
-		IdleAfter: "5m",
-		Closed:    true,
-		Stop:      "maintenance-1",
+		IdleAfter:    "5m",
+		Closed:       true,
+		Stop:         "maintenance-1",
+		KeepOldFor:   "1d",
+		MoveVerify:   "full",
+		RehearseMove: "19@trial-1",
+		RetryMove:    "retry-1",
+		MoveBack:     "back-1",
 	})
 	require.NoError(t, err)
 
@@ -126,22 +131,47 @@ func TestNewDatabaseComputePolicy(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, found)
 	assert.Equal(t, "maintenance-1", stop)
+	keepOldFor, found, err := unstructured.NestedString(db.Object, "spec", "keepOldFor")
+	require.NoError(t, err)
+	require.True(t, found)
+	assert.Equal(t, "1d", keepOldFor)
+	moveVerify, found, err := unstructured.NestedString(db.Object, "spec", "moveVerify")
+	require.NoError(t, err)
+	require.True(t, found)
+	assert.Equal(t, "full", moveVerify)
+	rehearse, found, err := unstructured.NestedString(db.Object, "spec", "requests", "rehearseMove")
+	require.NoError(t, err)
+	require.True(t, found)
+	assert.Equal(t, "19@trial-1", rehearse)
+	retry, found, err := unstructured.NestedString(db.Object, "spec", "requests", "retryMove")
+	require.NoError(t, err)
+	require.True(t, found)
+	assert.Equal(t, "retry-1", retry)
+	moveBack, found, err := unstructured.NestedString(db.Object, "spec", "requests", "moveBack")
+	require.NoError(t, err)
+	require.True(t, found)
+	assert.Equal(t, "back-1", moveBack)
 }
 
 func TestReadParameters(t *testing.T) {
 	t.Parallel()
 
 	parameters, err := readParameters(&runtime.RawExtension{
-		Raw: []byte(`{"parent":"orders","at":"0/16B6C50","replicaOf":"orders-primary","idleAfter":"5m","closed":true,"stop":"maintenance-1"}`),
+		Raw: []byte(`{"parent":"orders","at":"0/16B6C50","replicaOf":"orders-primary","idleAfter":"5m","closed":true,"stop":"maintenance-1","keepOldFor":"1d","moveVerify":"full","rehearseMove":"19@trial-1","retryMove":"retry-1","moveBack":"back-1"}`),
 	})
 	require.NoError(t, err)
 	assert.Equal(t, definition.Parameters{
-		Parent:    "orders",
-		At:        "0/16B6C50",
-		ReplicaOf: "orders-primary",
-		IdleAfter: "5m",
-		Closed:    true,
-		Stop:      "maintenance-1",
+		Parent:       "orders",
+		At:           "0/16B6C50",
+		ReplicaOf:    "orders-primary",
+		IdleAfter:    "5m",
+		Closed:       true,
+		Stop:         "maintenance-1",
+		KeepOldFor:   "1d",
+		MoveVerify:   "full",
+		RehearseMove: "19@trial-1",
+		RetryMove:    "retry-1",
+		MoveBack:     "back-1",
 	}, parameters)
 }
 
@@ -171,8 +201,12 @@ func TestReadDatabaseStatus(t *testing.T) {
 				"stop": "maintenance-1",
 			},
 			"move": map[string]any{
-				"state":   "comparing",
-				"message": "comparing row counts",
+				"state":     "comparing",
+				"message":   "comparing row counts",
+				"from":      int64(18),
+				"to":        int64(19),
+				"verify":    "full",
+				"rehearsal": true,
 			},
 		},
 	}}
@@ -193,8 +227,12 @@ func TestReadDatabaseStatus(t *testing.T) {
 		},
 		Resize: "waiting for room on a machine",
 		Move: peatMoveStatus{
-			State:   "comparing",
-			Message: "comparing row counts",
+			State:     "comparing",
+			Message:   "comparing row counts",
+			From:      18,
+			To:        19,
+			Verify:    "full",
+			Rehearsal: boolPointer(true),
 		},
 		AnsweredStop: "maintenance-1",
 		Stopping:     "2026-12-16T17:00:00Z",
@@ -240,6 +278,32 @@ func TestReadyWithPeatStatus(t *testing.T) {
 	assert.Equal(t, "replica", status.ConnectionDetails.AdditionalProperties["mode"])
 	assert.Equal(t, "true", status.ConnectionDetails.AdditionalProperties["readOnly"])
 	assert.Equal(t, "orders", status.ConnectionDetails.AdditionalProperties["replicaOf"])
+}
+
+func TestReadyWithActiveMove(t *testing.T) {
+	t.Parallel()
+
+	status := readyWithPeatStatus(controller.ConnectionDetails{
+		AdditionalProperties: map[string]string{},
+	}, peatDatabaseStatus{
+		Awake: boolPointer(true),
+		Move: peatMoveStatus{
+			State:     "copying",
+			Message:   "copying to PostgreSQL 19",
+			From:      18,
+			To:        19,
+			Verify:    "full",
+			Rehearsal: boolPointer(true),
+		},
+	})
+
+	assert.True(t, status.Converged)
+	require.Len(t, status.Operations, 1)
+	assert.Equal(t, corev1alpha1.ConditionUpgrading, status.Operations[0].Type)
+	assert.Equal(t, "18", status.ConnectionDetails.AdditionalProperties["move.from"])
+	assert.Equal(t, "19", status.ConnectionDetails.AdditionalProperties["move.to"])
+	assert.Equal(t, "full", status.ConnectionDetails.AdditionalProperties["move.verify"])
+	assert.Equal(t, "true", status.ConnectionDetails.AdditionalProperties["move.rehearsal"])
 }
 
 func TestConnectionObjectRequests(t *testing.T) {
