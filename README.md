@@ -26,6 +26,7 @@ configuration.
   controls.
 - Explicit and automatic warm compute rollover controls with acknowledged
   progress and switch-gap facts.
+- Optional PEAT memory autoscaling bounds and applied memory-step status.
 - Optional transaction-pooled connections through PEAT PgBouncer, with direct
   and pooled endpoints both published when enabled.
 - PEAT lifecycle status (`Creating`, `Ready`, `Closed`, `Moving`, `Failed`),
@@ -109,6 +110,8 @@ spec:
     # pooled: true
     # rolloverAutomatic: true
     # rollover: maintenance-1
+    # autoscaleMin: 512Mi
+    # autoscaleMax: 2Gi
     # closed: true
     # stop: maintenance-1
 ```

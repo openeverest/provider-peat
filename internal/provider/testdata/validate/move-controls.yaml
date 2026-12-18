@@ -21,3 +21,5 @@ spec:
     moveBack: back-1
     rollover: rollover-1
     rolloverAutomatic: false
+    autoscaleMin: 256Mi
+    autoscaleMax: 512Mi

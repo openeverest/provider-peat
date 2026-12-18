@@ -80,4 +80,12 @@ type Parameters struct {
 	// rollovers. Nil leaves PEAT's Platform default unchanged.
 	// +optional
 	RolloverAutomatic *bool `json:"rolloverAutomatic,omitempty"`
+
+	// AutoscaleMin and AutoscaleMax define PEAT's vertical memory bounds.
+	// They must be provided together.
+	// +optional
+	AutoscaleMin string `json:"autoscaleMin,omitempty"`
+
+	// +optional
+	AutoscaleMax string `json:"autoscaleMax,omitempty"`
 }

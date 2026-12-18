@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -263,4 +264,40 @@ func TestValidateAcceptsMemoryOnlyResources(t *testing.T) {
 	result := New().Validate(controller.ValidationInput{Instance: instance})
 	assert.Empty(t, result.Errors)
 	assert.Empty(t, result.Warnings)
+}
+
+func TestValidateAutoscaleBounds(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		min, max  string
+		wantField string
+	}{
+		{name: "missing min", max: "1Gi", wantField: "spec.parameters.autoscaleMin"},
+		{name: "missing max", min: "512Mi", wantField: "spec.parameters.autoscaleMax"},
+		{name: "invalid min", min: "not-memory", max: "1Gi", wantField: "spec.parameters.autoscaleMin"},
+		{name: "inverted", min: "2Gi", max: "1Gi", wantField: "spec.parameters.autoscaleMax"},
+		{name: "valid", min: "512Mi", max: "2Gi"},
+	}
+	for _, tt := range tests {
+		tt := tt
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			raw := fmt.Sprintf(`{"autoscaleMin":%q,"autoscaleMax":%q}`, tt.min, tt.max)
+			instance := &corev1alpha1.Instance{
+				Spec: corev1alpha1.InstanceSpec{
+					Parameters: &runtime.RawExtension{Raw: []byte(raw)},
+				},
+			}
+
+			result := New().Validate(controller.ValidationInput{Instance: instance})
+			if tt.wantField == "" {
+				assert.Empty(t, result.Errors)
+				return
+			}
+			require.Len(t, result.Errors, 1)
+			assert.Equal(t, tt.wantField, result.Errors[0].Field)
+		})
+	}
 }
