@@ -692,6 +692,12 @@ spec:
         - script:
             content: |
               set -eu
+              kubectl -n $NAMESPACE delete instance/peat-reset-branch \
+                --wait=true \
+                --timeout=5m
+              kubectl -n $NAMESPACE delete instance/peat-replica \
+                --wait=true \
+                --timeout=5m
               kubectl -n $NAMESPACE exec pod/peat-client -- psql \
                 -v ON_ERROR_STOP=1 -Atc \
                 'create table restore_probe (id integer primary key); insert into restore_probe values (1)'
@@ -747,13 +753,7 @@ spec:
         - script:
             content: |
               set -eu
-              kubectl -n $NAMESPACE delete instance/peat-reset-branch \
-                --wait=true \
-                --timeout=5m
               kubectl -n $NAMESPACE delete database/peat-real-before \
-                --wait=true \
-                --timeout=5m
-              kubectl -n $NAMESPACE delete instance/peat-replica \
                 --wait=true \
                 --timeout=5m
               kubectl -n $NAMESPACE delete instance/peat-real \
