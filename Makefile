@@ -6,8 +6,9 @@ $(LOCALBIN):
 # CONTAINER_TOOL defines the container tool to be used for building images.
 CONTAINER_TOOL ?= docker
 
-# OpenEverest branch to use for OpenEverest CRD installation.
-OPENEVEREST_BRANCH ?= main
+# OpenEverest ref (the core release go.mod requires) to install the
+# OpenEverest CRDs from. Move it together with the core version in go.mod.
+OPENEVEREST_BRANCH ?= v2.0.0-alpha.2
 PEAT_RELEASE ?= release-2026-12-17
 
 # Image URL to use for building/pushing image targets
