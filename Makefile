@@ -6,8 +6,9 @@ $(LOCALBIN):
 # CONTAINER_TOOL defines the container tool to be used for building images.
 CONTAINER_TOOL ?= docker
 
-# OpenEverest branch to use for OpenEverest CRD installation.
-OPENEVEREST_BRANCH ?= main
+# OpenEverest ref (the core release go.mod requires) to install the
+# OpenEverest CRDs from. Move it together with the core version in go.mod.
+OPENEVEREST_BRANCH ?= v2.0.0-alpha.2
 PEAT_RELEASE ?= release-2026-12-17
 
 # Image URL to use for building/pushing image targets
@@ -100,6 +101,15 @@ verify: ## Verify that generated files are up-to-date and the chart is stamped w
 		git diff -- $(GENERATED_PATHS); \
 		exit 1; \
 	fi
+	go tool provider-sdk verify --chart-dir $(CHART_DIR)
+
+##@ Release
+
+.PHONY: bump
+bump: yq ## Set the provider release to VERSION in Chart.yaml and regenerate; commit the result, then tag vVERSION.
+	@if [ -z "$(VERSION)" ]; then echo "Usage: make bump VERSION=X.Y.Z"; exit 1; fi
+	$(YQ) -i '.version = "$(VERSION)" | .appVersion = "$(VERSION)"' $(CHART_DIR)/Chart.yaml
+	@$(MAKE) generate
 
 ##@ Build
 

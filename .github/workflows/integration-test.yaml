@@ -5,7 +5,8 @@
 # The pipeline:
 #   1. Creates a k3d cluster
 #   2. Builds the provider image and imports it into the cluster
-#   3. Builds the OpenEverest controller from source and imports it
+#   3. Builds the OpenEverest controller from source (at OPENEVEREST_BRANCH)
+#      and imports it
 #   4. Installs the OpenEverest CRDs (and your operator's CRDs — see the
 #      install-crds Make target)
 #   5. Deploys the provider via Helm and the OpenEverest controller
@@ -33,8 +34,11 @@ permissions:
 
 env:
   IMG: provider-peat:ci
-  # Branch of openeverest/openeverest to build the platform from.
-  OPENEVEREST_BRANCH: main
+  # Ref of openeverest/openeverest to build the platform and take its CRDs
+  # from: the core release go.mod requires. Keep it the exact tag and move it
+  # together with go.mod. While go.mod requires a commit of core main, use
+  # main instead, whose CRDs serve the chart's development stamp.
+  OPENEVEREST_BRANCH: v2.0.0-alpha.2
 
 jobs:
   run:
