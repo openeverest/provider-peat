@@ -15,6 +15,12 @@ configuration.
 |---|---|---|---|
 | `0.1.x` | `2.0.0-alpha.1` | `release-2026-12-17` | `1.30+` |
 
+Each chart also names the OpenEverest it is built for, in the
+`openeverest.io/contract-version` annotation of its `Chart.yaml`, which
+`make generate` writes. A Helm install on an OpenEverest that does not serve
+that version fails, and a build applied any other way waits, unready, until
+OpenEverest serves it; see [Install](#install).
+
 ## What the MVP supports
 
 - PostgreSQL versions 18 and 19.
@@ -90,6 +96,28 @@ helm install provider-peat ./charts/provider-peat \
 Set `image.repository` and `image.tag` to the provider build you want to run.
 The operator is not bundled in this chart.
 
+- With Helm or Flux, the install fails, before anything is applied, when the
+  OpenEverest in the cluster does not serve the OpenEverest the chart is built
+  for, and the error names the OpenEverest it needs. Argo CD, and any tool that
+  applies pre-rendered manifests, renders the chart without reading the
+  cluster, so that check passes there. Whichever tool applies it, a new build
+  of the provider that the installed OpenEverest does not support stays running
+  but unready until OpenEverest does, while the previous build, if any, keeps
+  serving under the default `RollingUpdate` strategy; a Warning Event on the
+  `Provider` says why (`kubectl describe provider peat`).
+- To install anyway, set `compatibility.acknowledge.coreVersion` to the
+  OpenEverest version the cluster runs, which the error also names. The chart
+  writes it on the `Provider` and the presets as
+  `openeverest.io/compatibility-acknowledged`, and the provider reads it on its
+  `Provider` at startup, so it lets a held build start too. It holds on that
+  release and on later ones that keep its contract, such as its patch releases,
+  and expires with the first OpenEverest release that changes the contract,
+  which is checked again.
+- The chart sets no annotation for any tool itself: `openeverest.annotations`
+  adds annotations to the `Provider`, the presets and any generated
+  `BackupClass`, such as `argocd.argoproj.io/sync-wave: "-1"` to have Argo CD
+  apply them before the provider's `Deployment`.
+
 ## Use
 
 ```yaml
@@ -158,14 +186,21 @@ Source of truth: [`definition/`](definition/).
 
 ```bash
 make generate
+make verify
 make test-unit
 make test-integration-core
 ```
 
-`make generate` refreshes RBAC and the generated Provider spec. Tests cover
-version mapping, PEAT status parsing, connection data, and a Chainsaw lifecycle
-that creates an `Instance`, simulates PEAT readiness, and verifies owner-based
-cleanup. See [`test/integration/README.md`](test/integration/README.md).
+`make generate` refreshes RBAC, the generated Provider spec, and the
+OpenEverest stamp in `Chart.yaml` with `templates/_openeverest_contract.tpl`
+and `templates/openeverest-compat-check.yaml`. `make verify` fails when
+generated files are stale — run `make generate` and commit the result — or
+when the chart is not stamped with the OpenEverest the provider is built
+against, which `make generate` writes from the core `go.mod` requires.
+
+Tests cover version mapping, PEAT status parsing, connection data, and a
+Chainsaw lifecycle that creates an `Instance`, simulates PEAT readiness, and
+verifies owner-based cleanup. See [`test/integration/README.md`](test/integration/README.md).
 
 ## Known limitations
 

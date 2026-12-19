@@ -100,6 +100,7 @@ verify: ## Verify that generated files are up-to-date and the chart is stamped w
 		git diff -- $(GENERATED_PATHS); \
 		exit 1; \
 	fi
+	go tool provider-sdk verify --chart-dir $(CHART_DIR)
 
 ##@ Build
 
