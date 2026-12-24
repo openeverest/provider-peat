@@ -12,20 +12,24 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
 
 	"github.com/openeverest/provider-peat/definition"
+	"github.com/openeverest/provider-peat/internal/common"
 )
 
 func TestNewDatabase(t *testing.T) {
@@ -418,14 +422,13 @@ func TestReadyWithPeatStatus(t *testing.T) {
 
 	assert.True(t, status.Converged)
 	assert.Equal(t, controller.Available, status.Available)
-	assert.Equal(t, "PEAT database is asleep; the next client connection will wake it", status.Message)
+	assert.Equal(t, "PEAT database is asleep; the next client connection will wake it; "+
+		"compute memory change pending: waiting for room on a machine", status.Message)
 	assert.Equal(t, []controller.ComponentReplicas{{
 		Component: "engine",
 		Desired:   0,
 	}}, status.DesiredReplicas)
-	require.Len(t, status.Operations, 1)
-	assert.Equal(t, corev1alpha1.ConditionStorageResizing, status.Operations[0].Type)
-	assert.Equal(t, "PeatComputeResizing", status.Operations[0].Reason)
+	assert.Empty(t, status.Operations)
 	assert.Equal(t, "false", status.ConnectionDetails.AdditionalProperties["awake"])
 	assert.Equal(t, "19", status.ConnectionDetails.AdditionalProperties["pgVersion"])
 	assert.Equal(t, "512Mi", status.ConnectionDetails.AdditionalProperties["memory.request"])
@@ -675,9 +678,108 @@ func TestConnectionDetailsRejectIncompleteOrInsecureSecret(t *testing.T) {
 
 	secret.Data["url"] = []byte("postgres://orders.peat-db.svc/app")
 	secret.Data["pooledHost"] = []byte("orders-pooled.peat-db.svc")
+	secret.Data["pooledServiceHost"] = []byte("orders-pooled.peat-db.svc")
+	secret.Data["pooledUrl"] = []byte("https://orders-pooled.peat-db.svc/app")
 	_, err = connectionDetailsFromSecret(secret, true)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "missing pooledServiceHost")
+	assert.Contains(t, err.Error(), "pooled URL")
+}
+
+func testContext(t *testing.T, in *corev1alpha1.Instance, objects ...client.Object) (*controller.Context, client.Client) {
+	t.Helper()
+
+	scheme := runtime.NewScheme()
+	require.NoError(t, corev1.AddToScheme(scheme))
+	require.NoError(t, corev1alpha1.AddToScheme(scheme))
+	require.NoError(t, registerDatabaseTypes(scheme))
+	cl := fake.NewClientBuilder().WithScheme(scheme).WithObjects(append(objects, in)...).Build()
+	return controller.NewContext(context.Background(), cl, in, common.ProviderName), cl
+}
+
+func testInstance() *corev1alpha1.Instance {
+	return &corev1alpha1.Instance{
+		ObjectMeta: metav1.ObjectMeta{Name: "orders", Namespace: "apps", UID: "orders-uid"},
+		Spec: corev1alpha1.InstanceSpec{
+			Components: map[string]corev1alpha1.ComponentSpec{
+				common.ComponentEngine: {Version: "18"},
+			},
+		},
+	}
+}
+
+func testDatabase() *unstructured.Unstructured {
+	db := &unstructured.Unstructured{}
+	db.SetGroupVersionKind(databaseGVK)
+	db.SetName("orders")
+	db.SetNamespace("apps")
+	return db
+}
+
+func TestSyncDataSource(t *testing.T) {
+	t.Parallel()
+
+	t.Run("new Instance gets no empty database", func(t *testing.T) {
+		t.Parallel()
+
+		in := testInstance()
+		in.Spec.DataSource = &backupv1alpha1.DataSource{}
+		c, cl := testContext(t, in)
+
+		dse := controller.AsDataSourceConfigError(New().Sync(c))
+		require.NotNil(t, dse)
+		assert.Equal(t, "DataSourceUnsupported", dse.Reason)
+
+		err := cl.Get(context.Background(), client.ObjectKey{Namespace: "apps", Name: "orders"}, testDatabase())
+		assert.True(t, apierrors.IsNotFound(err), "got %v", err)
+	})
+
+	t.Run("existing database keeps reconciling", func(t *testing.T) {
+		t.Parallel()
+
+		in := testInstance()
+		in.Spec.DataSource = &backupv1alpha1.DataSource{}
+		c, cl := testContext(t, in, testDatabase())
+
+		require.NoError(t, New().Sync(c))
+
+		db := testDatabase()
+		require.NoError(t, cl.Get(context.Background(), client.ObjectKeyFromObject(db), db))
+		version, _, err := unstructured.NestedInt64(db.Object, "spec", "pgVersion")
+		require.NoError(t, err)
+		assert.Equal(t, int64(18), version)
+	})
+}
+
+func TestReadyStatusWithoutPooledDetails(t *testing.T) {
+	t.Parallel()
+
+	in := testInstance()
+	in.Spec.Parameters = &runtime.RawExtension{Raw: []byte(`{"pooled":true}`)}
+	now := time.Now()
+	c, _ := testContext(t, in,
+		&corev1.Secret{
+			ObjectMeta: metav1.ObjectMeta{Name: "orders-login", Namespace: "apps"},
+			Data: map[string][]byte{
+				"username": []byte("app"),
+				"password": []byte("secret"),
+				"dbname":   []byte("app"),
+				"host":     []byte("orders.peat-db.svc"),
+				"port":     []byte("5432"),
+				"url":      []byte("postgres://app:secret@orders.peat-db.svc/app"),
+			},
+		},
+		&corev1.ConfigMap{
+			ObjectMeta: metav1.ObjectMeta{Name: "orders-ca", Namespace: "apps"},
+			Data:       map[string]string{"ca.crt": string(testCAPEM(t, now.Add(-time.Hour), now.Add(time.Hour)))},
+		},
+	)
+
+	status, err := New().readyStatus(c, peatDatabaseStatus{CAConfigMap: "orders-ca"})
+	require.NoError(t, err)
+	assert.Equal(t, controller.Available, status.Available)
+	assert.Equal(t, "orders.peat-db.svc", status.ConnectionDetails.Host)
+	require.Len(t, status.Problems, 1)
+	assert.Equal(t, "PeatPooledConnectionUnavailable", status.Problems[0].Reason)
 }
 
 func TestValidateCAPEM(t *testing.T) {

@@ -263,7 +263,9 @@ func ignoredFieldWarnings(instance *corev1alpha1.Instance) []string {
 		warn(field.NewPath("spec", "backup"))
 	}
 	if instance.Spec.DataSource != nil {
-		warn(field.NewPath("spec", "dataSource"))
+		warnings = append(warnings, field.NewPath("spec", "dataSource").String()+
+			": unsupported by provider-peat; a new Instance that sets it gets no database. "+
+			"Use spec.parameters.parent and spec.parameters.at to branch from an existing database")
 	}
 	if instance.Spec.UserSecretRef != nil {
 		warn(field.NewPath("spec", "userSecretRef"))

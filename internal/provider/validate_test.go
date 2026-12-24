@@ -205,7 +205,8 @@ func TestValidateWarnsForIgnoredFields(t *testing.T) {
 	require.Empty(t, result.Errors)
 	assert.ElementsMatch(t, []string{
 		"spec.backup: accepted for backward compatibility but unsupported by provider-peat; the value is ignored",
-		"spec.dataSource: accepted for backward compatibility but unsupported by provider-peat; the value is ignored",
+		"spec.dataSource: unsupported by provider-peat; a new Instance that sets it gets no database. " +
+			"Use spec.parameters.parent and spec.parameters.at to branch from an existing database",
 		"spec.userSecretRef: accepted for backward compatibility but unsupported by provider-peat; the value is ignored",
 		"spec.monitoring: accepted for backward compatibility but unsupported by provider-peat; the value is ignored",
 		"spec.components[engine].image: accepted for backward compatibility but unsupported by provider-peat; the value is ignored",
