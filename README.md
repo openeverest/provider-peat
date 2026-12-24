@@ -13,6 +13,7 @@ configuration.
 
 | Provider | OpenEverest | PEAT release | Kubernetes |
 |---|---|---|---|
+| `0.2.x` | `2.0.0-alpha.2` | `release-2026-12-17` | `1.32+` |
 | `0.1.x` | `2.0.0-alpha.1` | `release-2026-12-17` | `1.30+` |
 
 Each chart also names the OpenEverest it is built for, in the
