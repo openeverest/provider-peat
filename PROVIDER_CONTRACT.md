@@ -132,9 +132,14 @@ OpenEverest-wide fields currently accepted but not implemented by this
 provider are warned in the same way:
 
 - `spec.backup`;
-- `spec.dataSource`;
 - `spec.userSecretRef`;
 - `spec.monitoring`.
+
+`spec.dataSource` is not ignored: a new Instance that sets it gets
+`DataSourceReady=False` (`DataSourceUnsupported`) and no PEAT `Database`,
+because an empty database would look like a completed restore. An Instance
+whose `Database` already exists keeps reconciling. To seed from an existing
+PEAT database, use `spec.parameters.parent` and `spec.parameters.at`.
 
 The recovery design for these backup and data-source fields is documented in
 [`RECOVERY_DESIGN.md`](RECOVERY_DESIGN.md). A PEAT Backup is a pinned
@@ -237,6 +242,8 @@ PEAT status maps as follows:
 | `Creating` | Progressing |
 | `Ready` with login Secret | Ready/Provisioned with a generated connection Secret; `desiredReplicas` is zero while PEAT reports the compute asleep |
 | `Ready` without login Secret or named CA | Progressing |
+| `Ready`, pooling requested but no pooled endpoint published | Available through the direct endpoint, with problem `PeatPooledConnectionUnavailable` |
+| `Ready` with a pending memory change (`resize`) | Unchanged; the reason is in the status message and the `resize` fact |
 | requested stop not yet acknowledged | Progressing; the connection facts retain the requested token until PEAT acknowledges it |
 | `Closed` | Progressing, unavailable, with problem `DatabaseClosed` |
 | `Moving` | Progressing |

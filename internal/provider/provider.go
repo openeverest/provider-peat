@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -124,7 +125,33 @@ func (p *Provider) Sync(c *controller.Context) error {
 	if err != nil {
 		return fmt.Errorf("build PEAT Database: %w", err)
 	}
+	if err := refuseUnsupportedDataSource(c); err != nil {
+		return err
+	}
 	return c.Apply(db)
+}
+
+// refuseUnsupportedDataSource stops a new Instance that asks to be seeded from
+// a data source: creating its Database would hand the user an empty database
+// that looks restored. An Instance whose Database already exists is left alone.
+func refuseUnsupportedDataSource(c *controller.Context) error {
+	if c.Spec().DataSource == nil {
+		return nil
+	}
+	existing := &unstructured.Unstructured{}
+	existing.SetGroupVersionKind(databaseGVK)
+	exists, err := c.Exists(existing, c.Name())
+	if err != nil {
+		return fmt.Errorf("check PEAT Database %q: %w", c.Name(), err)
+	}
+	if exists {
+		return nil
+	}
+	return &controller.DataSourceConfigError{
+		Reason: "DataSourceUnsupported",
+		Message: "provider-peat cannot create a database from spec.dataSource; " +
+			"use spec.parameters.parent and spec.parameters.at to branch from an existing database",
+	}
 }
 
 func newDatabase(
@@ -404,9 +431,7 @@ func (p *Provider) readyStatus(c *controller.Context, status peatDatabaseStatus)
 	}
 
 	out := readyWithPeatStatus(details, status)
-	if parameters.Pooled &&
-		(details.AdditionalProperties["pooledHost"] == "" ||
-			details.AdditionalProperties["pooledUrl"] == "") {
+	if parameters.Pooled && details.AdditionalProperties["pooledUrl"] == "" {
 		message := "PEAT did not publish pooled connection details; check the Platform's pooler configuration"
 		out = out.WithProblem("PeatPooledConnectionUnavailable", message)
 	}
@@ -480,17 +505,15 @@ func readyWithPeatStatus(details controller.ConnectionDetails, status peatDataba
 	if status.Awake != nil && !*status.Awake {
 		message = "PEAT database is asleep; the next client connection will wake it"
 	}
+	// PEAT resizes memory in place and says here why it has not yet. That is
+	// neither a volume expansion nor an upgrade, so no operation reports it.
+	if status.Resize != "" {
+		message = strings.TrimPrefix(message+"; compute memory change pending: "+status.Resize, "; ")
+	}
 	out := controller.ReadyWithConnectionDetails(details).
 		WithAvailable(controller.Available).
 		WithDesiredReplicas(common.ComponentEngine, desired)
 	out.Message = message
-	if status.Resize != "" {
-		out = out.WithOperation(
-			corev1alpha1.ConditionStorageResizing,
-			"PeatComputeResizing",
-			status.Resize,
-		)
-	}
 	if moveInProgress(status.Move.State) {
 		message := statusMessage(status.Move.Message, "PEAT is moving the database")
 		out = out.WithOperation(
@@ -634,12 +657,9 @@ func connectionDetailsFromSecret(
 			"capabilities.repoint": "true",
 		},
 	}
-	if pooled {
-		for _, key := range []string{"pooledHost", "pooledServiceHost", "pooledUrl"} {
-			if value(key) == "" {
-				return controller.ConnectionDetails{}, fmt.Errorf("missing %s", key)
-			}
-		}
+	// Direct connections work without the pooler, so missing pooled values are
+	// left out here and readyStatus reports them as a problem.
+	if pooled && value("pooledHost") != "" && value("pooledServiceHost") != "" && value("pooledUrl") != "" {
 		pooledURI, err := verifyFullURI(value("pooledUrl"))
 		if err != nil {
 			return controller.ConnectionDetails{}, fmt.Errorf("pooled URL: %w", err)
