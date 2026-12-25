@@ -16,6 +16,11 @@ updates:
     allow:
       - dependency-name: "github.com/openeverest/openeverest/v2"
       - dependency-name: "github.com/openeverest/provider-sdk"
+    # The old v2.0.0-dev.* tags sort above alpha and beta, so Dependabot
+    # takes them for upgrades.
+    ignore:
+      - dependency-name: "github.com/openeverest/openeverest/v2"
+        versions: [">= 2.0.0-dev, < 2.0.0-rc"]
     patterns:
       - "github.com/openeverest/*"
     multi-ecosystem-group: "openeverest"
