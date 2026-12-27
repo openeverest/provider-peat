@@ -24,4 +24,4 @@ spec:
         nodeSelector:
           example.invalid/pool: database
       service:
-        serviceType: ClusterIP
+        type: ClusterIP

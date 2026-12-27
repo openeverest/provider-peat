@@ -123,7 +123,7 @@ spec:
       source:
         instanceRef:
           name: orders
-      recoveryTarget: date
+      recoveryTarget: Date
       date: "2026-12-17T12:00:00Z"
 ```
 

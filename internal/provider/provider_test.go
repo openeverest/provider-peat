@@ -24,9 +24,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 
 	"github.com/openeverest/provider-peat/definition"
 	"github.com/openeverest/provider-peat/internal/common"
@@ -738,7 +738,10 @@ func TestSyncDataSource(t *testing.T) {
 
 		in := testInstance()
 		in.Spec.DataSource = &backupv1alpha1.DataSource{}
-		c, cl := testContext(t, in, testDatabase())
+		// An earlier Sync created the database, so the Instance controls it.
+		existing := testDatabase()
+		existing.SetOwnerReferences([]metav1.OwnerReference{*metav1.NewControllerRef(in, corev1alpha1.GroupVersion.WithKind("Instance"))})
+		c, cl := testContext(t, in, existing)
 
 		require.NoError(t, New().Sync(c))
 
