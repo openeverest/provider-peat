@@ -6,7 +6,7 @@ $(LOCALBIN):
 # CONTAINER_TOOL defines the container tool to be used for building images.
 CONTAINER_TOOL ?= docker
 
-PEAT_RELEASE ?= release-2026-12-17
+PEAT_RELEASE ?= release-2026-12-26
 
 # Image URL to use for building/pushing image targets
 IMG ?= ghcr.io/openeverest/provider-peat-dev:latest

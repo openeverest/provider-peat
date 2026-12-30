@@ -13,7 +13,7 @@ configuration.
 
 | Provider | OpenEverest | PEAT release | Kubernetes |
 |---|---|---|---|
-| `0.2.x` | `2.0.0-alpha.2` | `release-2026-12-17` | `1.32+` |
+| `0.2.x` | `2.0.0-alpha.2` | `release-2026-12-26` | `1.32+` |
 | `0.1.x` | `2.0.0-alpha.1` | `release-2026-12-17` | `1.30+` |
 
 Each chart also names the OpenEverest it is built for, in the
@@ -69,7 +69,7 @@ defined in [RECOVERY_DESIGN.md](RECOVERY_DESIGN.md).
 ## Prerequisites
 
 1. OpenEverest v2 CRDs and controller.
-2. PEAT `release-2026-12-17` and its CRDs.
+2. PEAT `release-2026-12-26` and its CRDs.
 3. A ready PEAT `Platform`.
 
 The Platform's S3 identity must support PEAT's released cache-state and
