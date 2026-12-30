@@ -13,9 +13,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	commonv1alpha1 "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	commonv1 "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller/validationtest"
 )
@@ -90,19 +90,19 @@ func TestValidate(t *testing.T) {
 func TestValidateRejectsUnsafeVersionMoves(t *testing.T) {
 	t.Parallel()
 
-	old := &corev1alpha1.Instance{Spec: corev1alpha1.InstanceSpec{
-		Components: map[string]corev1alpha1.ComponentSpec{
+	old := &oecorev1.Instance{Spec: oecorev1.InstanceSpec{
+		Components: map[string]oecorev1.ComponentSpec{
 			"engine": {Version: "18"},
 		},
 	}}
 	current := old.DeepCopy()
-	current.Spec.Components["engine"] = corev1alpha1.ComponentSpec{Version: "17"}
+	current.Spec.Components["engine"] = oecorev1.ComponentSpec{Version: "17"}
 
 	result := New().Validate(controller.ValidationInput{Instance: current, Old: old})
 	require.Len(t, result.Errors, 1)
 	assert.Equal(t, "spec.components[engine].version", result.Errors[0].Field)
 
-	current.Spec.Components["engine"] = corev1alpha1.ComponentSpec{Version: "19"}
+	current.Spec.Components["engine"] = oecorev1.ComponentSpec{Version: "19"}
 	old.Spec.Parameters = &runtime.RawExtension{Raw: []byte(`{"replicaOf":"orders"}`)}
 	current.Spec.Parameters = &runtime.RawExtension{Raw: []byte(`{"replicaOf":"orders"}`)}
 	result = New().Validate(controller.ValidationInput{Instance: current, Old: old})
@@ -113,8 +113,8 @@ func TestValidateRejectsUnsafeVersionMoves(t *testing.T) {
 func TestValidateMoveParameters(t *testing.T) {
 	t.Parallel()
 
-	instance := &corev1alpha1.Instance{Spec: corev1alpha1.InstanceSpec{
-		Components: map[string]corev1alpha1.ComponentSpec{
+	instance := &oecorev1.Instance{Spec: oecorev1.InstanceSpec{
+		Components: map[string]oecorev1.ComponentSpec{
 			"engine": {Version: "18"},
 		},
 		Parameters: &runtime.RawExtension{Raw: []byte(`{"rehearseMove":"18@again"}`)},
@@ -137,7 +137,7 @@ func TestValidateMoveParameters(t *testing.T) {
 func TestValidateRejectsPoolingForReplica(t *testing.T) {
 	t.Parallel()
 
-	instance := &corev1alpha1.Instance{Spec: corev1alpha1.InstanceSpec{
+	instance := &oecorev1.Instance{Spec: oecorev1.InstanceSpec{
 		Parameters: &runtime.RawExtension{Raw: []byte(`{"replicaOf":"orders","pooled":true}`)},
 	}}
 
@@ -175,29 +175,29 @@ func TestValidateWarnsForIgnoredFields(t *testing.T) {
 	t.Parallel()
 
 	replicas := int32(2)
-	instance := &corev1alpha1.Instance{
-		Spec: corev1alpha1.InstanceSpec{
-			Topology: &corev1alpha1.TopologySpec{Type: "single"},
-			Components: map[string]corev1alpha1.ComponentSpec{
+	instance := &oecorev1.Instance{
+		Spec: oecorev1.InstanceSpec{
+			Topology: &oecorev1.TopologySpec{Type: "single"},
+			Components: map[string]oecorev1.ComponentSpec{
 				"engine": {
 					Type:    "postgresql",
 					Version: "19",
 					Image:   "example.invalid/postgres:custom",
-					Storage: &corev1alpha1.Storage{},
+					Storage: &oecorev1.Storage{},
 					Resources: &corev1.ResourceRequirements{
 						Requests: corev1.ResourceList{
 							corev1.ResourceCPU: resource.MustParse("250m"),
 						},
 					},
 					Replicas:         &replicas,
-					SchedulingPolicy: &commonv1alpha1.SchedulingPolicy{},
-					Service:          &corev1alpha1.Service{},
+					SchedulingPolicy: &commonv1.SchedulingPolicy{},
+					Service:          &oecorev1.Service{},
 				},
 			},
-			Backup:        &corev1alpha1.InstanceBackupSpec{},
-			DataSource:    &backupv1alpha1.DataSource{},
-			UserSecretRef: &commonv1alpha1.SecretRef{Name: "legacy-user"},
-			Monitoring:    &corev1alpha1.InstanceMonitoringSpec{},
+			Backup:        &oecorev1.InstanceBackupSpec{},
+			DataSource:    &backupv1.DataSource{},
+			UserSecretRef: &commonv1.SecretRef{Name: "legacy-user"},
+			Monitoring:    &oecorev1.InstanceMonitoringSpec{},
 		},
 	}
 
@@ -221,9 +221,9 @@ func TestValidateWarnsForIgnoredFields(t *testing.T) {
 func TestValidateMemoryPolicy(t *testing.T) {
 	t.Parallel()
 
-	instance := &corev1alpha1.Instance{
-		Spec: corev1alpha1.InstanceSpec{
-			Components: map[string]corev1alpha1.ComponentSpec{
+	instance := &oecorev1.Instance{
+		Spec: oecorev1.InstanceSpec{
+			Components: map[string]oecorev1.ComponentSpec{
 				"engine": {
 					Resources: &corev1.ResourceRequirements{
 						Requests: corev1.ResourceList{
@@ -247,9 +247,9 @@ func TestValidateMemoryPolicy(t *testing.T) {
 func TestValidateAcceptsMemoryOnlyResources(t *testing.T) {
 	t.Parallel()
 
-	instance := &corev1alpha1.Instance{
-		Spec: corev1alpha1.InstanceSpec{
-			Components: map[string]corev1alpha1.ComponentSpec{
+	instance := &oecorev1.Instance{
+		Spec: oecorev1.InstanceSpec{
+			Components: map[string]oecorev1.ComponentSpec{
 				"engine": {
 					Resources: &corev1.ResourceRequirements{
 						Requests: corev1.ResourceList{
@@ -288,8 +288,8 @@ func TestValidateAutoscaleBounds(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			raw := fmt.Sprintf(`{"autoscaleMin":%q,"autoscaleMax":%q}`, tt.min, tt.max)
-			instance := &corev1alpha1.Instance{
-				Spec: corev1alpha1.InstanceSpec{
+			instance := &oecorev1.Instance{
+				Spec: oecorev1.InstanceSpec{
 					Parameters: &runtime.RawExtension{Raw: []byte(raw)},
 				},
 			}
@@ -365,9 +365,9 @@ func TestValidateRepointControls(t *testing.T) {
 		tt := tt
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			instance := &corev1alpha1.Instance{
+			instance := &oecorev1.Instance{
 				ObjectMeta: metav1.ObjectMeta{Name: tt.instance},
-				Spec: corev1alpha1.InstanceSpec{
+				Spec: oecorev1.InstanceSpec{
 					Parameters: &runtime.RawExtension{Raw: []byte(tt.parameters)},
 				},
 			}
