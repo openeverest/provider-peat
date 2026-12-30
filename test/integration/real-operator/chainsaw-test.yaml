@@ -50,7 +50,7 @@ spec:
                 --for=jsonpath='{.status.phase}'=Ready \
                 --timeout=10m
               test "$(kubectl -n peat get platform peat \
-                -o jsonpath='{.status.release}')" = release-2026-12-17
+                -o jsonpath='{.status.release}')" = release-2026-12-26
               kubectl -n peat get platform peat \
                 -o jsonpath='{.status.message}{"\n"}{range .status.pieces[*]}{.name}{"="}{.phase}{"\n"}{end}'
 

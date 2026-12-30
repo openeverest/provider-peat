@@ -3,7 +3,7 @@ kind: Platform
 metadata:
   name: peat
 spec:
-  release: release-2026-12-17
+  release: release-2026-12-26
   spread: machines
   objectStore:
     endpoint: http://minio.minio.svc:9000

@@ -2,7 +2,7 @@
 
 ## Support boundary
 
-PEAT `release-2026-12-17` does **not** implement transparent data encryption,
+PEAT `release-2026-12-26` does **not** implement transparent data encryption,
 customer-managed keys, PostgreSQL TDE, `SSE-KMS` headers, or a KMS integration.
 The provider must not expose a field that claims otherwise.
 
