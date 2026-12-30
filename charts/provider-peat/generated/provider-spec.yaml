@@ -131,7 +131,7 @@ spec:
           type: string
       type: object
   release:
-    version: 0.2.1
+    version: 0.3.0
   topologies:
     single:
       components:
