@@ -14,8 +14,7 @@ updates:
   - package-ecosystem: "gomod"
     directory: "/"
     allow:
-      - dependency-name: "github.com/openeverest/openeverest/v2"
-      - dependency-name: "github.com/openeverest/provider-sdk"
+      - dependency-name: "github.com/openeverest/openeverest/*"
     # The old v2.0.0-dev.* tags sort above alpha and beta, so Dependabot
     # takes them for upgrades.
     ignore:

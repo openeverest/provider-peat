@@ -23,8 +23,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 
 	"github.com/openeverest/provider-peat/definition"
 	"github.com/openeverest/provider-peat/internal/common"
@@ -156,7 +156,7 @@ func refuseUnsupportedDataSource(c *controller.Context) error {
 
 func newDatabase(
 	name, namespace string,
-	engine corev1alpha1.ComponentSpec,
+	engine oecorev1.ComponentSpec,
 	parameters definition.Parameters,
 ) (*unstructured.Unstructured, error) {
 	pgVersion, err := strconv.Atoi(engine.Version)
@@ -319,7 +319,7 @@ func (p *Provider) Status(c *controller.Context) (controller.Status, error) {
 			statusMessage(peatStatus.Message, "PEAT is moving the database"))
 		return controller.Progressing(message).
 			WithOperation(
-				corev1alpha1.ConditionUpgrading,
+				oecorev1.ConditionUpgrading,
 				"PeatMove",
 				message,
 			).
@@ -330,7 +330,7 @@ func (p *Provider) Status(c *controller.Context) (controller.Status, error) {
 			statusMessage(peatStatus.Message, "PEAT is replacing the database timeline"),
 		)
 		return controller.Progressing(message).
-			WithOperation(corev1alpha1.ConditionUpgrading, "PeatRepoint", message).
+			WithOperation(oecorev1.ConditionUpgrading, "PeatRepoint", message).
 			WithDesiredReplicas(common.ComponentEngine, 1), nil
 	case "Deleting":
 		return controller.Progressing(statusMessage(peatStatus.Message, "PEAT is deleting the database")).
@@ -517,7 +517,7 @@ func readyWithPeatStatus(details controller.ConnectionDetails, status peatDataba
 	if moveInProgress(status.Move.State) {
 		message := statusMessage(status.Move.Message, "PEAT is moving the database")
 		out = out.WithOperation(
-			corev1alpha1.ConditionUpgrading,
+			oecorev1.ConditionUpgrading,
 			"PeatMove",
 			message,
 		)
@@ -531,7 +531,7 @@ func readyWithPeatStatus(details controller.ConnectionDetails, status peatDataba
 	}
 	if rolloverInProgress(status.Rollover.State) {
 		out = out.WithOperation(
-			corev1alpha1.ConditionUpgrading,
+			oecorev1.ConditionUpgrading,
 			"PeatRollover",
 			statusMessage(status.Rollover.Message, "PEAT is replacing the database compute"),
 		)
@@ -544,7 +544,7 @@ func readyWithPeatStatus(details controller.ConnectionDetails, status peatDataba
 	}
 	if repointInProgress(status.Repoint.State) {
 		out = out.WithOperation(
-			corev1alpha1.ConditionUpgrading,
+			oecorev1.ConditionUpgrading,
 			"PeatRepoint",
 			statusMessage(status.Repoint.Message, "PEAT is replacing the database timeline"),
 		)

@@ -1,4 +1,4 @@
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Instance
 metadata:
   name: legacy-fields
@@ -24,4 +24,4 @@ spec:
         nodeSelector:
           example.invalid/pool: database
       service:
-        serviceType: ClusterIP
+        type: ClusterIP

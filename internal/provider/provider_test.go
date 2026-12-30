@@ -24,9 +24,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 
 	"github.com/openeverest/provider-peat/definition"
 	"github.com/openeverest/provider-peat/internal/common"
@@ -35,7 +35,7 @@ import (
 func TestNewDatabase(t *testing.T) {
 	t.Parallel()
 
-	db, err := newDatabase("orders", "shop", corev1alpha1.ComponentSpec{
+	db, err := newDatabase("orders", "shop", oecorev1.ComponentSpec{
 		Version: "19",
 	}, definition.Parameters{})
 	require.NoError(t, err)
@@ -56,7 +56,7 @@ func TestNewDatabase(t *testing.T) {
 func TestNewDatabaseRejectsUnsupportedVersion(t *testing.T) {
 	t.Parallel()
 
-	_, err := newDatabase("orders", "shop", corev1alpha1.ComponentSpec{
+	_, err := newDatabase("orders", "shop", oecorev1.ComponentSpec{
 		Version: "17",
 	}, definition.Parameters{})
 	require.Error(t, err)
@@ -66,7 +66,7 @@ func TestNewDatabaseRejectsUnsupportedVersion(t *testing.T) {
 func TestNewDatabaseBranch(t *testing.T) {
 	t.Parallel()
 
-	db, err := newDatabase("orders-dev", "shop", corev1alpha1.ComponentSpec{
+	db, err := newDatabase("orders-dev", "shop", oecorev1.ComponentSpec{
 		Version: "19",
 	}, definition.Parameters{
 		Parent: "orders",
@@ -87,7 +87,7 @@ func TestNewDatabaseBranch(t *testing.T) {
 func TestNewDatabaseReplica(t *testing.T) {
 	t.Parallel()
 
-	db, err := newDatabase("orders-ro", "shop", corev1alpha1.ComponentSpec{
+	db, err := newDatabase("orders-ro", "shop", oecorev1.ComponentSpec{
 		Version: "19",
 	}, definition.Parameters{ReplicaOf: "orders"})
 	require.NoError(t, err)
@@ -104,7 +104,7 @@ func TestNewDatabaseReplica(t *testing.T) {
 func TestNewDatabaseComputePolicy(t *testing.T) {
 	t.Parallel()
 
-	db, err := newDatabase("orders", "shop", corev1alpha1.ComponentSpec{
+	db, err := newDatabase("orders", "shop", oecorev1.ComponentSpec{
 		Version: "19",
 		Resources: &corev1.ResourceRequirements{
 			Requests: corev1.ResourceList{
@@ -201,7 +201,7 @@ func TestNewDatabaseComputePolicy(t *testing.T) {
 func TestNewDatabaseRestore(t *testing.T) {
 	t.Parallel()
 
-	db, err := newDatabase("orders", "shop", corev1alpha1.ComponentSpec{
+	db, err := newDatabase("orders", "shop", oecorev1.ComponentSpec{
 		Version: "19",
 	}, definition.Parameters{
 		Restore: &definition.RestoreRequest{
@@ -462,7 +462,7 @@ func TestReadyWithActiveMove(t *testing.T) {
 
 	assert.True(t, status.Converged)
 	require.Len(t, status.Operations, 1)
-	assert.Equal(t, corev1alpha1.ConditionUpgrading, status.Operations[0].Type)
+	assert.Equal(t, oecorev1.ConditionUpgrading, status.Operations[0].Type)
 	assert.Equal(t, "18", status.ConnectionDetails.AdditionalProperties["move.from"])
 	assert.Equal(t, "19", status.ConnectionDetails.AdditionalProperties["move.to"])
 	assert.Equal(t, "full", status.ConnectionDetails.AdditionalProperties["move.verify"])
@@ -488,7 +488,7 @@ func TestReadyWithActiveRollover(t *testing.T) {
 	})
 
 	require.Len(t, status.Operations, 1)
-	assert.Equal(t, corev1alpha1.ConditionUpgrading, status.Operations[0].Type)
+	assert.Equal(t, oecorev1.ConditionUpgrading, status.Operations[0].Type)
 	assert.Equal(t, "PeatRollover", status.Operations[0].Reason)
 	assert.Equal(t, "roll-123", status.ConnectionDetails.AdditionalProperties["rollover.id"])
 	assert.Equal(t, "switching", status.ConnectionDetails.AdditionalProperties["rollover.state"])
@@ -527,7 +527,7 @@ func TestConnectionObjectRequests(t *testing.T) {
 			OwnerReferences: []metav1.OwnerReference{
 				{APIVersion: databaseGVK.GroupVersion().String(), Kind: databaseGVK.Kind, Name: "orders"},
 				{APIVersion: databaseGVK.GroupVersion().String(), Kind: databaseGVK.Kind, Name: "orders"},
-				{APIVersion: "core.openeverest.io/v1alpha1", Kind: "Instance", Name: "orders"},
+				{APIVersion: "core.openeverest.io/v1", Kind: "Instance", Name: "orders"},
 			},
 		}},
 		&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{
@@ -685,22 +685,22 @@ func TestConnectionDetailsRejectIncompleteOrInsecureSecret(t *testing.T) {
 	assert.Contains(t, err.Error(), "pooled URL")
 }
 
-func testContext(t *testing.T, in *corev1alpha1.Instance, objects ...client.Object) (*controller.Context, client.Client) {
+func testContext(t *testing.T, in *oecorev1.Instance, objects ...client.Object) (*controller.Context, client.Client) {
 	t.Helper()
 
 	scheme := runtime.NewScheme()
 	require.NoError(t, corev1.AddToScheme(scheme))
-	require.NoError(t, corev1alpha1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
 	require.NoError(t, registerDatabaseTypes(scheme))
 	cl := fake.NewClientBuilder().WithScheme(scheme).WithObjects(append(objects, in)...).Build()
 	return controller.NewContext(context.Background(), cl, in, common.ProviderName), cl
 }
 
-func testInstance() *corev1alpha1.Instance {
-	return &corev1alpha1.Instance{
+func testInstance() *oecorev1.Instance {
+	return &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "orders", Namespace: "apps", UID: "orders-uid"},
-		Spec: corev1alpha1.InstanceSpec{
-			Components: map[string]corev1alpha1.ComponentSpec{
+		Spec: oecorev1.InstanceSpec{
+			Components: map[string]oecorev1.ComponentSpec{
 				common.ComponentEngine: {Version: "18"},
 			},
 		},
@@ -722,7 +722,7 @@ func TestSyncDataSource(t *testing.T) {
 		t.Parallel()
 
 		in := testInstance()
-		in.Spec.DataSource = &backupv1alpha1.DataSource{}
+		in.Spec.DataSource = &backupv1.DataSource{}
 		c, cl := testContext(t, in)
 
 		dse := controller.AsDataSourceConfigError(New().Sync(c))
@@ -737,8 +737,11 @@ func TestSyncDataSource(t *testing.T) {
 		t.Parallel()
 
 		in := testInstance()
-		in.Spec.DataSource = &backupv1alpha1.DataSource{}
-		c, cl := testContext(t, in, testDatabase())
+		in.Spec.DataSource = &backupv1.DataSource{}
+		// An earlier Sync created the database, so the Instance controls it.
+		existing := testDatabase()
+		existing.SetOwnerReferences([]metav1.OwnerReference{*metav1.NewControllerRef(in, oecorev1.GroupVersion.WithKind("Instance"))})
+		c, cl := testContext(t, in, existing)
 
 		require.NoError(t, New().Sync(c))
 

@@ -9,8 +9,8 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 
 	"github.com/openeverest/provider-peat/definition"
 	"github.com/openeverest/provider-peat/internal/common"
@@ -175,7 +175,7 @@ func (p *Provider) Validate(in controller.ValidationInput) controller.Validation
 	}
 }
 
-func validateRepoint(path *field.Path, instance *corev1alpha1.Instance, parameters definition.Parameters) field.ErrorList {
+func validateRepoint(path *field.Path, instance *oecorev1.Instance, parameters definition.Parameters) field.ErrorList {
 	var errs field.ErrorList
 	if parameters.Reset != "" && parameters.Restore != nil {
 		errs = append(errs, field.Invalid(
@@ -227,7 +227,7 @@ func validateRepoint(path *field.Path, instance *corev1alpha1.Instance, paramete
 	return errs
 }
 
-func instancePostgresVersion(instance *corev1alpha1.Instance) (int, bool) {
+func instancePostgresVersion(instance *oecorev1.Instance) (int, bool) {
 	if instance == nil {
 		return 0, false
 	}
@@ -252,7 +252,7 @@ func rehearsalTarget(request string) (int, error) {
 	return version, nil
 }
 
-func ignoredFieldWarnings(instance *corev1alpha1.Instance) []string {
+func ignoredFieldWarnings(instance *oecorev1.Instance) []string {
 	warnings := make([]string, 0)
 	warn := func(path *field.Path) {
 		warnings = append(warnings, path.String()+
@@ -301,7 +301,7 @@ func ignoredFieldWarnings(instance *corev1alpha1.Instance) []string {
 	return warnings
 }
 
-func validateEngineMemory(path *field.Path, engine corev1alpha1.ComponentSpec) field.ErrorList {
+func validateEngineMemory(path *field.Path, engine oecorev1.ComponentSpec) field.ErrorList {
 	if engine.Resources == nil {
 		return nil
 	}
